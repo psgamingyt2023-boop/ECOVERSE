@@ -2,36 +2,39 @@
  * Storage layer for the library records app.
  *
  * Every screen talks to `LibraryStore` and nothing else. Where the data is
- * kept is decided here by which adapter is passed in, so the same screens run
- * on this browser's storage with nothing set up, or on a shared hosted
- * database when the constants below are filled in.
+ * kept is decided here by which adapter is passed in:
  *
- * Everything is async on purpose: the network adapter must not force the
- * screens to be rewritten, so the local adapter returns promises too.
+ *   LocalAdapter     this browser's storage. The default, works with nothing set up.
+ *   FunctionAdapter  the school's shared database, reached through the Supabase
+ *                    Edge Function in supabase/functions/library. The browser
+ *                    never touches the tables: the function holds the secret
+ *                    key and checks the staff password on the server.
+ *
+ * Everything is async on purpose, so the local adapter and the shared one look
+ * the same to the screens.
  */
 (function (global) {
   'use strict';
 
   var DB_KEY = 'banasthali.library.v1';
+  var SESSION_KEY = 'banasthali.session';
 
   /*
    * Shared database settings. Empty means "use this browser only".
    *
-   * Fill in url and anonKey from the Supabase project, and the email and
-   * password of the shared database account created in the dashboard. With the
-   * login filled in, the page signs in and the database only answers signed-in
-   * requests, so the anon key on its own gets nothing. Leave the login empty
-   * and the page falls back to the anon key alone, which only works if the
-   * database policies allow that (see supabase/schema.sql).
+   * To switch the school onto the shared database, fill in `url` (the project
+   * URL) and `functionName`, deploy the function as supabase/README.md
+   * describes, and publish. There is no password here on purpose: the staff
+   * password is checked by the function, so it never appears in this file.
    *
-   * The anon key is not a secret: it ships in a public page. The password is
-   * the thing that protects the records, which is why it is the one that
-   * should be changed if a copy of this page ever gets out.
+   * `anonKey` is the publishable key. It is public by design and it is only
+   * used to get past Supabase's gateway to the function; the tables themselves
+   * are closed to it.
    */
   var REMOTE = {
-    url: 'https://yedmhdqpsusafxgbfzee.supabase.co',
-    anonKey: 'sb_publishable_PkuTSaG0wIwFDmJc3-l9Hg_mE2eCIdq',
-    login: { email: '', password: '' }
+    url: '',
+    functionName: 'library',
+    anonKey: ''
   };
 
   /* ---------- small helpers ---------- */
@@ -121,92 +124,108 @@
     return Promise.resolve(state);
   };
 
-  /* ---------- hosted database adapter ---------- */
+  /* ---------- shared database adapter ---------- */
 
   /*
-   * Talks to a Supabase project over its REST API, which is plain HTTP: no
-   * library, no build step. `load` returns the same { books, issues } document
-   * the browser adapter returns; `save` compares that document with the one it
-   * last read and sends only what changed, so two PCs adding books at the same
-   * time do not overwrite each other.
-   *
-   * The database is the authority on two things: the BK- number of a new book
-   * (handed out by a sequence) and whether a copy is free (enforced by a
-   * trigger). Both are checked there, not here.
+   * Talks to the Edge Function, which is the only thing with access to the
+   * tables. `load` returns the same { books, issues } document the browser
+   * adapter returns; `save` compares that document with the one it last read
+   * and sends only what changed, so two PCs adding books at the same time do
+   * not overwrite each other.
    */
-  function SupabaseAdapter(config) {
+  function FunctionAdapter(config) {
     this.config = config || REMOTE;
     this.url = String(this.config.url || '').replace(/\/+$/, '');
+    this.functionName = this.config.functionName || 'library';
     this.anonKey = this.config.anonKey || '';
-    this.login = this.config.login || {};
     this.kind = 'shared';
-    this.assignsCodes = true;
-    this._token = null;
-    this._tokenExpiry = 0;
+    this.assignsCodes = true;    // the database hands out BK- numbers
     this._snapshot = null;
+    this._token = null;
   }
 
-  SupabaseAdapter.prototype.ready = function () {
+  FunctionAdapter.prototype.ready = function () {
     return !!(this.url && this.anonKey);
   };
 
-  SupabaseAdapter.prototype._fetch = function (path, options) {
+  FunctionAdapter.prototype.endpoint = function () {
+    return this.url + '/functions/v1/' + this.functionName;
+  };
+
+  FunctionAdapter.prototype.session = function () {
+    if (this._token) return this._token;
+    try {
+      this._token = global.sessionStorage.getItem(SESSION_KEY) || null;
+    } catch (e) {
+      this._token = null;
+    }
+    return this._token;
+  };
+
+  FunctionAdapter.prototype.hasSession = function () {
+    return !!this.session();
+  };
+
+  FunctionAdapter.prototype.clearSession = function () {
+    this._token = null;
+    try {
+      global.sessionStorage.removeItem(SESSION_KEY);
+    } catch (e) { /* nothing to clear */ }
+  };
+
+  FunctionAdapter.prototype.login = function (username, password) {
+    var self = this;
+    return this._call('/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: username, password: password }),
+      skipSession: true
+    }).then(function (body) {
+      if (!body || !body.token) throw fail('The library server did not return a session.');
+      self._token = body.token;
+      try {
+        global.sessionStorage.setItem(SESSION_KEY, body.token);
+      } catch (e) { /* private mode: the session lasts for this page only */ }
+      return { expiresAt: body.expiresAt };
+    });
+  };
+
+  FunctionAdapter.prototype._call = function (path, options) {
+    var self = this;
     var opts = options || {};
-    return global.fetch(this.url + path, opts).then(function (response) {
-      if (response.ok) {
-        if (response.status === 204) return null;
-        return response.text().then(function (text) {
-          return text ? JSON.parse(text) : null;
-        });
-      }
+    var headers = {
+      apikey: this.anonKey,
+      Authorization: 'Bearer ' + this.anonKey,
+      'Content-Type': 'application/json'
+    };
+    if (!opts.skipSession) {
+      var token = this.session();
+      if (!token) return Promise.reject(fail('Sign in first.'));
+      headers['x-session'] = token;
+    }
+    return global.fetch(this.endpoint() + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body
+    }).then(function (response) {
       return response.text().then(function (text) {
-        var detail = {};
-        try { detail = JSON.parse(text); } catch (e) { detail = {}; }
-        throw fail(describeDatabaseError(detail, response.status));
+        var body = null;
+        try {
+          body = text ? JSON.parse(text) : null;
+        } catch (e) {
+          body = null;
+        }
+        if (response.ok) return body;
+        var message = (body && body.error) || 'The library server refused the request (' + response.status + ').';
+        if (response.status === 401 && !opts.skipSession) {
+          self.clearSession();
+          var expired = fail(message);
+          expired.needsSignIn = true;
+          throw expired;
+        }
+        throw fail(message);
       });
     }, function () {
-      throw fail('Could not reach the library database. Check the internet connection.');
-    });
-  };
-
-  // Signs in once and reuses the token until it is close to expiring.
-  SupabaseAdapter.prototype._auth = function () {
-    var self = this;
-    if (!this.login.email || !this.login.password) {
-      return Promise.resolve(this.anonKey);   // policies decide what this may do
-    }
-    if (this._token && Date.now() < this._tokenExpiry - 30000) {
-      return Promise.resolve(this._token);
-    }
-    return this._fetch('/auth/v1/token?grant_type=password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: this.anonKey },
-      body: JSON.stringify({ email: this.login.email, password: this.login.password })
-    }).catch(function (err) {
-      if (err && /Could not reach/.test(err.userMessage || '')) throw err;
-      throw fail('The library database refused the login. Check the database login in the app settings.');
-    }).then(function (session) {
-      if (!session || !session.access_token) throw fail('The library database refused the login.');
-      self._token = session.access_token;
-      self._tokenExpiry = Date.now() + ((session.expires_in || 3600) * 1000);
-      return self._token;
-    });
-  };
-
-  SupabaseAdapter.prototype._rest = function (path, options) {
-    var self = this;
-    return this._auth().then(function (token) {
-      var opts = options || {};
-      var headers = {
-        apikey: self.anonKey,
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json'
-      };
-      if (opts.headers) {
-        Object.keys(opts.headers).forEach(function (k) { headers[k] = opts.headers[k]; });
-      }
-      opts.headers = headers;
-      return self._fetch('/rest/v1' + path, opts);
+      throw fail('Could not reach the library server. Check the internet connection.');
     });
   };
 
@@ -235,15 +254,12 @@
     };
   }
 
-  SupabaseAdapter.prototype.load = function () {
+  FunctionAdapter.prototype.load = function () {
     var self = this;
-    return Promise.all([
-      this._rest('/books?select=id,code,title,author,copies,created_at&order=code.asc'),
-      this._rest('/issues?select=id,book_id,student_name,student_class,student_section,issue_date,due_date,returned_on,created_at&order=created_at.desc')
-    ]).then(function (results) {
+    return this._call('/state').then(function (body) {
       var state = {
-        books: (results[0] || []).map(bookFromRow),
-        issues: (results[1] || []).map(issueFromRow),
+        books: ((body && body.books) || []).map(bookFromRow),
+        issues: ((body && body.issues) || []).map(issueFromRow),
         seq: 0
       };
       self._snapshot = snapshot(state);
@@ -254,7 +270,7 @@
   function snapshot(state) {
     var books = {}, issues = {};
     state.books.forEach(function (b) {
-      books[b.id] = { id: b.id, title: b.title, author: b.author, copies: b.copies };
+      books[b.id] = { id: b.id };
     });
     state.issues.forEach(function (i) {
       issues[i.id] = { id: i.id, returnedAt: i.returnedAt || null };
@@ -262,53 +278,42 @@
     return { books: books, issues: issues };
   }
 
-  SupabaseAdapter.prototype.save = function (state) {
+  FunctionAdapter.prototype.save = function (state) {
     var self = this;
     var before = this._snapshot || { books: {}, issues: {} };
     var work = [];
 
     state.books.forEach(function (book) {
       if (!before.books[book.id]) {
-        work.push(self._rest('/books', {
+        work.push(self._call('/books', {
           method: 'POST',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({
-            id: book.id,
-            title: book.title,
-            author: book.author,
-            copies: book.copies
-          })
+          body: JSON.stringify({ id: book.id, title: book.title, author: book.author, copies: book.copies })
         }));
       }
     });
 
     Object.keys(before.books).forEach(function (id) {
       var still = state.books.filter(function (b) { return b.id === id; })[0];
-      if (!still) work.push(self._rest('/books?id=eq.' + id, { method: 'DELETE' }));
+      if (!still) {
+        work.push(self._call('/books/' + id, { method: 'DELETE' }));
+      }
     });
 
     state.issues.forEach(function (issue) {
       if (!before.issues[issue.id]) {
-        work.push(self._rest('/issues', {
+        work.push(self._call('/issues', {
           method: 'POST',
-          headers: { Prefer: 'return=minimal' },
           body: JSON.stringify({
-            id: issue.id,
-            book_id: issue.bookId,
-            student_name: issue.studentName,
-            student_class: issue.studentClass,
-            student_section: issue.studentSection,
-            issue_date: issue.issueDate,
-            due_date: issue.dueDate,
-            returned_on: issue.returnedAt || null
+            bookId: issue.bookId,
+            studentName: issue.studentName,
+            studentClass: issue.studentClass,
+            studentSection: issue.studentSection,
+            issueDate: issue.issueDate,
+            dueDate: issue.dueDate
           })
         }));
       } else if ((before.issues[issue.id].returnedAt || null) !== (issue.returnedAt || null)) {
-        work.push(self._rest('/issues?id=eq.' + issue.id, {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({ returned_on: issue.returnedAt || null })
-        }));
+        work.push(self._call('/issues/' + issue.id + '/return', { method: 'POST' }));
       }
     });
 
@@ -319,33 +324,6 @@
     });
   };
 
-  function describeDatabaseError(detail, status) {
-    var message = (detail && detail.message) || '';
-    var code = (detail && detail.code) || '';
-    if (code === 'PGRST205' || /schema cache/i.test(message)) {
-      return 'The library database is set up but empty. Run supabase/schema.sql in the Supabase SQL editor.';
-    }
-    if (code === 'PGRST301' || /invalid api key|no api key/i.test(message)) {
-      return 'The library database rejected the key in the app settings.';
-    }
-    if (code === '23505' || (status === 409 && /unique/i.test(message))) {
-      if (/title/i.test(message)) return 'That book is already saved. Add copies to it instead.';
-      return 'That record already exists.';
-    }
-    if (code === '23503' || /foreign key/i.test(message)) {
-      return 'That book has issue records against it, so it has to stay in the list.';
-    }
-    if (code === '23514') {
-      return message || 'The database refused this: a rule on the records was broken.';
-    }
-    if (status === 409) return message || 'The database refused this change.';
-    if (status === 401 || status === 403 || code === '42501') {
-      return 'The library database refused the request. Check the database login in the app settings.';
-    }
-    if (message) return message;
-    return 'The library database refused the request (' + status + ').';
-  }
-
   /* ---------- store ---------- */
 
   function LibraryStore(adapter) {
@@ -353,6 +331,19 @@
     this._queue = Promise.resolve();
     this.isRemote = adapter.kind === 'shared';
   }
+
+  LibraryStore.prototype.hasSession = function () {
+    return !this.isRemote || (this.adapter.hasSession && this.adapter.hasSession());
+  };
+
+  LibraryStore.prototype.signIn = function (username, password) {
+    if (!this.isRemote) return Promise.resolve({ local: true });
+    return this.adapter.login(username, password);
+  };
+
+  LibraryStore.prototype.signOut = function () {
+    if (this.adapter.clearSession) this.adapter.clearSession();
+  };
 
   // Mutations run one at a time so two fast clicks cannot read the same state
   // and then overwrite each other.
@@ -583,11 +574,11 @@
 
   /* ---------- wiring ---------- */
 
-  // The one line that decides where records live: a configured database is
+  // The one line that decides where records live: a configured function is
   // used when its settings are filled in, otherwise this browser.
   function createLibraryStore() {
-    var remote = new SupabaseAdapter(REMOTE);
-    if (remote.ready()) return new LibraryStore(remote);
+    var shared = new FunctionAdapter(REMOTE);
+    if (shared.ready()) return new LibraryStore(shared);
     return new LibraryStore(new LocalAdapter());
   }
 
@@ -595,7 +586,7 @@
     createStore: createLibraryStore,
     LibraryStore: LibraryStore,
     LocalAdapter: LocalAdapter,
-    SupabaseAdapter: SupabaseAdapter,
+    FunctionAdapter: FunctionAdapter,
     remoteConfig: REMOTE,
     todayISO: todayISO,
     addDaysISO: addDaysISO

@@ -1,19 +1,21 @@
 -- Banasthali School library records — database schema
 --
 -- Run this once in the Supabase SQL editor (Dashboard → SQL → New query → paste → Run).
--- It creates the two tables, the rule that stops a book being issued when no
--- copy is free, a view that derives how many copies are free, and the row level
--- security policies that decide who may read and write.
 --
--- Two things to understand before running it:
+-- How access works, which is the whole point of this file:
 --
--- 1. There is no "available" column anywhere. How many copies are free is
---    always calculated from the issues table, so it cannot drift out of step
---    with reality.
--- 2. Whoever holds the key that ships in the web page can attempt anything the
---    policies below allow. Section 5 has two versions of those policies; read
---    the note there before choosing. The default (authenticated only) is the
---    safe one.
+--   The browser never touches these tables. It talks to the Edge Function in
+--   supabase/functions/library, which holds the secret key and checks the staff
+--   password before it does anything. Row level security is switched on with NO
+--   policies at all, so the publishable key that ships in the web page can read
+--   nothing and write nothing, and neither can any signed-in visitor. Only the
+--   secret key the function runs with gets past RLS.
+--
+-- Two more things worth knowing:
+--   1. There is no "available" column. How many copies are free is always
+--      calculated from the issues table, so it cannot drift.
+--   2. The rule that stops a book being issued when no copy is free lives in the
+--      database, not in the page, so it holds no matter who calls the function.
 
 -- ---------------------------------------------------------------- 1. tables
 
@@ -50,21 +52,20 @@ create table if not exists public.issues (
   constraint returned_after_issue check (returned_on is null or returned_on >= issue_date)
 );
 
--- Fast lookup of what is still out for a given book.
 create index if not exists issues_open_by_book
   on public.issues (book_id) where returned_on is null;
 
 create index if not exists issues_due_date on public.issues (due_date);
 
--- ------------------------------------------- 2. the copy limit, enforced
+-- ------------------------------------------- 2. the copy limit, enforced here
 
--- A book with 3 copies cannot have a 4th open issue. This is checked inside
--- the database, so it holds no matter which PC or which page does the insert,
--- and the row lock on the book means two simultaneous issues of the last copy
--- cannot both succeed.
+-- A book with 3 copies cannot have a 4th open issue. The row lock on the book
+-- means two simultaneous issues of the last copy cannot both succeed.
 create or replace function public.enforce_copy_limit()
 returns trigger
 language plpgsql
+security definer
+set search_path = public
 as $$
 declare
   total_copies integer;
@@ -105,8 +106,6 @@ create trigger issues_copy_limit
 
 -- --------------------------------------------- 3. free copies, derived
 
--- How many copies are free is calculated here, never stored. The app can use
--- it, and so can anyone reading the database by hand.
 create or replace view public.books_with_availability as
 select
   b.id,
@@ -114,8 +113,8 @@ select
   b.title,
   b.author,
   b.copies,
-  coalesce(out_now.n, 0)                     as on_loan,
-  greatest(b.copies - coalesce(out_now.n, 0), 0) as available
+  coalesce(out_now.n, 0)                          as on_loan,
+  greatest(b.copies - coalesce(out_now.n, 0), 0)  as available
 from public.books b
 left join (
   select book_id, count(*) as n
@@ -126,64 +125,39 @@ left join (
 
 -- ------------------------------------------------- 4. row level security
 
+-- Switched on, and deliberately given no policies. With RLS enabled and no
+-- policy for a role, that role sees no rows and can change nothing. The
+-- publishable key in the web page is the anon role, so it gets nothing. The
+-- Edge Function uses the secret key, which bypasses RLS by design.
 alter table public.books  enable row level security;
 alter table public.issues enable row level security;
 
--- ------------------------------------------------------------ 5. policies
---
--- CHOOSE ONE BLOCK.
---
--- Block B (active below) trusts the key that ships in the web page. This is the
--- setup in use: one password to remember (the BPS screen), nothing else to
--- manage. The cost is real and stated plainly: anyone who opens the page source
--- has full read and write access to every student record, with no password.
---
--- Block A (commented out) requires a signed-in user. It means the key alone
--- reads nothing, and the database password can be changed without editing the
--- page. That costs a second password to manage.
+-- If an earlier version of this script added policies, take them away.
+drop policy if exists books_read   on public.books;
+drop policy if exists books_insert on public.books;
+drop policy if exists books_update on public.books;
+drop policy if exists books_delete on public.books;
+drop policy if exists issues_read   on public.issues;
+drop policy if exists issues_insert on public.issues;
+drop policy if exists issues_update on public.issues;
+drop policy if exists issues_delete on public.issues;
 
--- --- Block A: signed-in users only (not in use) -----------------------------
-drop policy if exists books_read        on public.books;
-drop policy if exists books_insert      on public.books;
-drop policy if exists books_update      on public.books;
-drop policy if exists books_delete      on public.books;
-drop policy if exists issues_read       on public.issues;
-drop policy if exists issues_insert     on public.issues;
-drop policy if exists issues_update     on public.issues;
-drop policy if exists issues_delete     on public.issues;
+-- Belt and braces: nothing but the secret key may reach these tables, even if
+-- a policy is added later by mistake.
+revoke all on public.books  from anon, authenticated;
+revoke all on public.issues from anon, authenticated;
+revoke all on public.books_with_availability from anon, authenticated;
+grant all on public.books, public.issues, public.books_with_availability to service_role;
+grant usage, select on sequence public.book_code_seq to service_role;
 
--- create policy books_read   on public.books  for select to authenticated using (true);
--- create policy books_insert on public.books  for insert to authenticated with check (true);
--- create policy books_update on public.books  for update to authenticated using (true) with check (true);
--- create policy books_delete on public.books  for delete to authenticated
---   using (not exists (select 1 from public.issues i where i.book_id = books.id));
+-- ------------------------------------------------------------- 5. checks
 --
--- create policy issues_read   on public.issues for select to authenticated using (true);
--- create policy issues_insert on public.issues for insert to authenticated with check (true);
--- create policy issues_update on public.issues for update to authenticated using (true) with check (true);
--- create policy issues_delete on public.issues for delete to authenticated using (false);
-
--- --- Block B: the key alone, no sign-in (in use) ---------------------------
--- Anyone holding the key in the web page can read and write these rows. The
--- BPS/LIB2026 screen keeps a visitor out of the app; it does not keep anyone
--- out of the data.
-
-create policy books_read   on public.books  for select to anon using (true);
-create policy books_insert on public.books  for insert to anon with check (true);
-create policy books_update on public.books  for update to anon using (true) with check (true);
--- A book can only be deleted while no copy is out; the reference below refuses
--- the delete if any issue row points at it.
-create policy books_delete on public.books  for delete to anon
-  using (not exists (select 1 from public.issues i where i.book_id = books.id));
-
-create policy issues_read   on public.issues for select to anon using (true);
-create policy issues_insert on public.issues for insert to anon with check (true);
--- Only the return is meant to change on an issue, and only from open to closed.
-create policy issues_update on public.issues for update to anon using (true) with check (true);
-
--- ------------------------------------------------------------- 6. checks
+-- After running this, a request with the publishable key should come back
+-- empty or refused, never with rows:
 --
--- After running the script, this should return one row per book with a
--- sensible available count, and no error:
+--   curl "https://<project>.supabase.co/rest/v1/books?select=*" \
+--        -H "apikey: <publishable key>"
 --
---   select * from public.books_with_availability order by code;
+-- and this, run in the SQL editor, should list no policies:
+--
+--   select * from pg_policies where schemaname = 'public';

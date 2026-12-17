@@ -145,6 +145,7 @@
         if (!fresh) clearSelection();
       }
     }).catch(function (err) {
+      if (err && err.needsSignIn) { global.location.reload(); return; }
       message($('book-msg'), errorText(err));
     });
   }
@@ -457,6 +458,7 @@
       state.issues = issues;
       renderIssues();
     }).catch(function (err) {
+      if (err && err.needsSignIn) { global.location.reload(); return; }
       message($('issue-msg'), errorText(err));
     });
   }
@@ -464,15 +466,22 @@
   /* ---------- access gate ---------- */
 
   /*
-   * The school's shared login, as asked for. It keeps a casual visitor out of
-   * the app. It is not security: anyone who opens this page's source can read
-   * these two strings. What actually protects the records is the database's
-   * own login and its policies, not this screen.
+   * Two modes, and they are not the same thing:
+   *
+   * Shared database: the password is checked by the server (the Supabase
+   * function) and never appears in this file. Nothing in the page grants
+   * access; a wrong password simply fails at the server.
+   *
+   * Browser storage: there is no server to ask, so this screen lock is only
+   * that, a lock on the screen. The two strings below are visible to anyone
+   * who reads this file. It is here because that is what was asked for, and
+   * because the records it guards live only in that browser anyway.
    */
-  var ACCESS = { user: 'BPS', pass: 'LIB2026' };
+  var LOCAL_ACCESS = { user: 'BPS', pass: 'LIB2026' };
   var GATE_KEY = 'banasthali.gate';
 
   function gateIsOpen() {
+    if (store.isRemote) return store.hasSession();
     try {
       return global.sessionStorage.getItem(GATE_KEY) === 'open';
     } catch (e) {
@@ -481,29 +490,57 @@
   }
 
   function unlock() {
-    try {
-      global.sessionStorage.setItem(GATE_KEY, 'open');
-    } catch (e) { /* private mode: the gate asks again next time */ }
+    if (!store.isRemote) {
+      try {
+        global.sessionStorage.setItem(GATE_KEY, 'open');
+      } catch (e) { /* private mode: the gate asks again next time */ }
+    }
     document.body.classList.remove('locked');
     $('gate').setAttribute('hidden', '');
   }
 
+  function lockScreen() {
+    document.body.classList.add('locked');
+    $('gate').removeAttribute('hidden');
+    $('gate-user').value = '';
+    $('gate-pass').value = '';
+    $('gate-user').focus();
+  }
+
   function onSubmitGate(event) {
     event.preventDefault();
-    var user = $('gate-user').value.trim().toUpperCase();
+    var user = $('gate-user').value.trim();
     var pass = $('gate-pass').value;
-    if (user === ACCESS.user && pass === ACCESS.pass) {
+    var button = $('gate-form').querySelector('button[type="submit"]');
+    var attempt;
+
+    button.disabled = true;
+
+    if (store.isRemote) {
+      // The server decides. A wrong password comes back as an error, not a
+      // comparison in this file.
+      attempt = store.signIn(user, pass);
+    } else if (user.toUpperCase() === LOCAL_ACCESS.user && pass === LOCAL_ACCESS.pass) {
+      attempt = Promise.resolve({ local: true });
+    } else {
+      attempt = Promise.reject(new Error('That username and password do not match.'));
+    }
+
+    attempt.then(function () {
       message($('gate-msg'), '');
       unlock();
       start();
-      return;
-    }
-    message($('gate-msg'), 'That username and password do not match.');
-    $('gate-pass').value = '';
-    $('gate-pass').focus();
+    }).catch(function (err) {
+      message($('gate-msg'), errorText(err));
+      $('gate-pass').value = '';
+      $('gate-pass').focus();
+    }).then(function () {
+      button.disabled = false;
+    });
   }
 
   function signOut() {
+    store.signOut();
     try {
       global.sessionStorage.removeItem(GATE_KEY);
     } catch (e) { /* nothing to clear */ }
