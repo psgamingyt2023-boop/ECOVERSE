@@ -133,16 +133,16 @@ alter table public.issues enable row level security;
 --
 -- CHOOSE ONE BLOCK.
 --
--- Block A (active below) requires a signed-in user. The shared login is a real
--- database account, so the key in the web page on its own cannot read or write
--- anything: an outsider needs the password too, and the password can be changed
--- in the dashboard without editing the page.
+-- Block B (active below) trusts the key that ships in the web page. This is the
+-- setup in use: one password to remember (the BPS screen), nothing else to
+-- manage. The cost is real and stated plainly: anyone who opens the page source
+-- has full read and write access to every student record, with no password.
 --
--- Block B (commented out) trusts the key alone. It is simpler, and it means
--- anyone who opens the page source has full read and write access to every
--- student record. Only choose it if the records are not sensitive.
+-- Block A (commented out) requires a signed-in user. It means the key alone
+-- reads nothing, and the database password can be changed without editing the
+-- page. That costs a second password to manage.
 
--- --- Block A: signed-in users only -----------------------------------------
+-- --- Block A: signed-in users only (not in use) -----------------------------
 drop policy if exists books_read        on public.books;
 drop policy if exists books_insert      on public.books;
 drop policy if exists books_update      on public.books;
@@ -152,33 +152,34 @@ drop policy if exists issues_insert     on public.issues;
 drop policy if exists issues_update     on public.issues;
 drop policy if exists issues_delete     on public.issues;
 
-create policy books_read   on public.books  for select to authenticated using (true);
-create policy books_insert on public.books  for insert to authenticated with check (true);
-create policy books_update on public.books  for update to authenticated using (true) with check (true);
--- A book can only be deleted while no copy is out; the reference below refuses
--- the delete if any issue row points at it.
-create policy books_delete on public.books  for delete to authenticated
-  using (not exists (select 1 from public.issues i where i.book_id = books.id));
-
-create policy issues_read   on public.issues for select to authenticated using (true);
-create policy issues_insert on public.issues for insert to authenticated with check (true);
--- Only the return is meant to change on an issue, and only from open to closed.
-create policy issues_update on public.issues for update to authenticated
-  using (true) with check (true);
-create policy issues_delete on public.issues for delete to authenticated using (false);
-
--- --- Block B: the key alone, no sign-in ------------------------------------
--- To use this instead, comment out the block above and uncomment this one.
---
--- create policy books_read   on public.books  for select to anon using (true);
--- create policy books_insert on public.books  for insert to anon with check (true);
--- create policy books_update on public.books  for update to anon using (true) with check (true);
--- create policy books_delete on public.books  for delete to anon
+-- create policy books_read   on public.books  for select to authenticated using (true);
+-- create policy books_insert on public.books  for insert to authenticated with check (true);
+-- create policy books_update on public.books  for update to authenticated using (true) with check (true);
+-- create policy books_delete on public.books  for delete to authenticated
 --   using (not exists (select 1 from public.issues i where i.book_id = books.id));
 --
--- create policy issues_read   on public.issues for select to anon using (true);
--- create policy issues_insert on public.issues for insert to anon with check (true);
--- create policy issues_update on public.issues for update to anon using (true) with check (true);
+-- create policy issues_read   on public.issues for select to authenticated using (true);
+-- create policy issues_insert on public.issues for insert to authenticated with check (true);
+-- create policy issues_update on public.issues for update to authenticated using (true) with check (true);
+-- create policy issues_delete on public.issues for delete to authenticated using (false);
+
+-- --- Block B: the key alone, no sign-in (in use) ---------------------------
+-- Anyone holding the key in the web page can read and write these rows. The
+-- BPS/LIB2026 screen keeps a visitor out of the app; it does not keep anyone
+-- out of the data.
+
+create policy books_read   on public.books  for select to anon using (true);
+create policy books_insert on public.books  for insert to anon with check (true);
+create policy books_update on public.books  for update to anon using (true) with check (true);
+-- A book can only be deleted while no copy is out; the reference below refuses
+-- the delete if any issue row points at it.
+create policy books_delete on public.books  for delete to anon
+  using (not exists (select 1 from public.issues i where i.book_id = books.id));
+
+create policy issues_read   on public.issues for select to anon using (true);
+create policy issues_insert on public.issues for insert to anon with check (true);
+-- Only the return is meant to change on an issue, and only from open to closed.
+create policy issues_update on public.issues for update to anon using (true) with check (true);
 
 -- ------------------------------------------------------------- 6. checks
 --

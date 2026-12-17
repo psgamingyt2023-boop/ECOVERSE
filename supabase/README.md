@@ -18,31 +18,26 @@ school. No card is needed for the free tier.
    being issued when no copy is free, the view that works out how many copies
    are free, and the access policies. Running it twice is safe.
 
-3. **Create the shared login.** This is the account the web page signs in with,
-   and it is what actually protects the records.
-   Dashboard → Authentication → Users → Add user → Create new user. Use an email
-   you control (it is never emailed, it is only a username) and a password. Tick
-   "Auto Confirm User" so it can sign in immediately.
-
-   Give that password to the teachers. Do not reuse the BPS / LIB2026 screen
-   password for it.
-
-4. **Fill in the app.** In `assets/storage.js`, at the top:
+3. **Fill in the app.** In `assets/storage.js`, at the top:
 
    ```js
    var REMOTE = {
      url: 'https://YOUR-PROJECT.supabase.co',
-     anonKey: 'YOUR-ANON-KEY',
-     login: { email: 'the-email-from-step-3', password: 'the-password-from-step-3' }
+     anonKey: 'YOUR-PUBLISHABLE-KEY',
+     login: { email: '', password: '' }
    };
    ```
 
-   Both the URL and the anon key are on Dashboard → Project Settings → API.
-   The anon key is the "publishable" one. Never paste the `service_role` key
-   into this file: that one bypasses every policy and would hand the whole
-   database to anyone who views the page source.
+   Both values are on Dashboard → Project Settings → API Keys. Use the
+   publishable (anon) key. Never put the `service_role` / secret key in this
+   file: that one bypasses every policy and would hand the whole database to
+   anyone who views the page source.
 
-5. **Publish.** Commit and push. The site works the same way; the footer now
+   The empty `login` is deliberate: the app runs on the key alone, with the
+   BPS screen as the only password. `supabase/schema.sql` has the policies for
+   that setup active.
+
+4. **Publish.** Commit and push. The site works the same way; the footer now
    says "Shared database" instead of "Saved in this browser".
 
 ## What each PC sees
@@ -57,19 +52,20 @@ itself, so a wiped or replaced machine loses nothing.
 The anon key is printed in the page source of a public site, by design. It is
 not a secret, so the database policies are what decide what it can do.
 
-- With the **signed-in** policies in `schema.sql` (the default), the anon key on
-  its own can read and write nothing. A request needs the access token that only
-  comes from the email and password in step 3. Someone who reads the page source
-  gets the anon key and the password is *also* in that same file, so treat the
-  page source as holding both.
-- With the **anon** policies (commented out in `schema.sql`), anyone who reads
-  the page source can read every student record, add and change books, and
-  return issues with a single curl command, with no password at all.
+With the **anon** policies, which are the ones in use, anyone who reads the page
+source can read every student record, add and change books, and return issues
+with a single curl command, with no password at all. The BPS screen keeps a
+visitor out of the app; it does not keep anyone out of the data.
+
+With the **signed-in** policies (the commented-out block), the key on its own
+reads and writes nothing, and a request needs the access token that only comes
+from a database account's email and password. That costs a second password to
+manage.
 
 Either way, anyone who can read `assets/storage.js` on the live site can read
-the password in it. That is why the password should be one used for nothing
-else, and why it should be changed (in the dashboard, then in the file) if the
-site ever becomes more public than intended.
+the BPS password in it. That is why it should be one used for nothing else, and
+why it should be changed (in that file, then republished) if the site ever
+becomes more public than intended.
 
 ## If the records matter more than the convenience
 

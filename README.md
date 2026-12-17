@@ -36,11 +36,12 @@ Sign out is in the footer, for a shared machine.
 Every screen talks to one store, and the store talks to one adapter. Which
 adapter is decided in `assets/storage.js`:
 
-- Nothing configured: browser storage on this device (`banasthali.library.v1`).
-  Works with no setup, and the records live in that one browser.
 - `REMOTE` filled in: the shared Supabase database. Every PC sees the same
   books and issues, and each tab re-checks every 15 seconds so changes appear
   without reloading.
+- `REMOTE` empty: browser storage on this device (`banasthali.library.v1`).
+  Works with no setup, and the records live in that one browser. This is the
+  fallback, not the setup in use.
 
 The screens do not know or care which one is in use.
 

@@ -29,8 +29,8 @@
    * should be changed if a copy of this page ever gets out.
    */
   var REMOTE = {
-    url: '',
-    anonKey: '',
+    url: 'https://yedmhdqpsusafxgbfzee.supabase.co',
+    anonKey: 'sb_publishable_PkuTSaG0wIwFDmJc3-l9Hg_mE2eCIdq',
     login: { email: '', password: '' }
   };
 
@@ -322,6 +322,12 @@
   function describeDatabaseError(detail, status) {
     var message = (detail && detail.message) || '';
     var code = (detail && detail.code) || '';
+    if (code === 'PGRST205' || /schema cache/i.test(message)) {
+      return 'The library database is set up but empty. Run supabase/schema.sql in the Supabase SQL editor.';
+    }
+    if (code === 'PGRST301' || /invalid api key|no api key/i.test(message)) {
+      return 'The library database rejected the key in the app settings.';
+    }
     if (code === '23505' || (status === 409 && /unique/i.test(message))) {
       if (/title/i.test(message)) return 'That book is already saved. Add copies to it instead.';
       return 'That record already exists.';
