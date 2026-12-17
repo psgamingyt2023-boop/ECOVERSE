@@ -461,9 +461,74 @@
     });
   }
 
+  /* ---------- access gate ---------- */
+
+  /*
+   * The school's shared login, as asked for. It keeps a casual visitor out of
+   * the app. It is not security: anyone who opens this page's source can read
+   * these two strings. What actually protects the records is the database's
+   * own login and its policies, not this screen.
+   */
+  var ACCESS = { user: 'BPS', pass: 'LIB2026' };
+  var GATE_KEY = 'banasthali.gate';
+
+  function gateIsOpen() {
+    try {
+      return global.sessionStorage.getItem(GATE_KEY) === 'open';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function unlock() {
+    try {
+      global.sessionStorage.setItem(GATE_KEY, 'open');
+    } catch (e) { /* private mode: the gate asks again next time */ }
+    document.body.classList.remove('locked');
+    $('gate').setAttribute('hidden', '');
+  }
+
+  function onSubmitGate(event) {
+    event.preventDefault();
+    var user = $('gate-user').value.trim().toUpperCase();
+    var pass = $('gate-pass').value;
+    if (user === ACCESS.user && pass === ACCESS.pass) {
+      message($('gate-msg'), '');
+      unlock();
+      start();
+      return;
+    }
+    message($('gate-msg'), 'That username and password do not match.');
+    $('gate-pass').value = '';
+    $('gate-pass').focus();
+  }
+
+  function signOut() {
+    try {
+      global.sessionStorage.removeItem(GATE_KEY);
+    } catch (e) { /* nothing to clear */ }
+    global.location.reload();
+  }
+
+  function boot() {
+    $('gate-form').addEventListener('submit', onSubmitGate);
+    $('sign-out').addEventListener('click', signOut);
+    if (gateIsOpen()) {
+      unlock();
+      start();
+    } else {
+      $('gate-user').focus();
+    }
+  }
+
   /* ---------- start ---------- */
 
-  function init() {
+  var started = false;
+
+  function start() {
+    if (started) return;
+    started = true;
+
     el = {
       bookForm: $('book-form'),
       issueForm: $('issue-form')
@@ -514,13 +579,35 @@
       }
     });
 
+    // Where the records actually live, said plainly in the footer.
+    if (store.isRemote) {
+      $('foot-note').textContent =
+        'Banasthali School library records. Shared database: changes appear on the other PCs within a few seconds.';
+    }
+
     selectTab('books');
     refreshBooks().then(refreshIssues);
+
+    if (store.isRemote) {
+      // Light polling, only while the tab is in front, so a book added on one
+      // PC shows up on the others without anyone reloading.
+      global.setInterval(function () {
+        if (document.visibilityState !== 'visible') return;
+        refreshBooks();
+        refreshIssues();
+      }, 15000);
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          refreshBooks();
+          refreshIssues();
+        }
+      });
+    }
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', boot);
   } else {
-    init();
+    boot();
   }
 })(window);

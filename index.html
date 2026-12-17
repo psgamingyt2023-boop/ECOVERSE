@@ -8,7 +8,25 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/styles.css">
 </head>
-<body>
+<body class="locked">
+
+<div class="gate" id="gate">
+  <form class="gate-card" id="gate-form" autocomplete="off" novalidate>
+    <p class="gate-school">Banasthali School</p>
+    <h2 class="gate-title">Library records</h2>
+    <div class="field">
+      <label for="gate-user">Username</label>
+      <input id="gate-user" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    </div>
+    <div class="field">
+      <label for="gate-pass">Password</label>
+      <input id="gate-pass" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-primary gate-btn" type="submit">Open records</button>
+    <p class="form-msg" id="gate-msg" role="status" aria-live="polite"></p>
+  </form>
+</div>
+
 <header class="masthead">
   <div class="wrap">
     <h1>Banasthali School</h1>
@@ -144,7 +162,8 @@
 </main>
 
 <footer class="wrap foot">
-  <p>Banasthali School library records. Saved in this browser on this device.</p>
+  <p id="foot-note">Banasthali School library records. Saved in this browser on this device.</p>
+  <button class="btn-link" type="button" id="sign-out">Sign out</button>
 </footer>
 
 <script src="assets/storage.js"></script>

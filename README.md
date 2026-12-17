@@ -2,7 +2,12 @@
 
 A small web app for the school library: add books, issue them to students, and
 see what is out and what is overdue. Plain HTML, CSS and JavaScript, no build
-step, no accounts, no keys.
+step.
+
+It runs two ways from the same screens. With no database configured it saves in
+the browser, so it works the moment it is opened. With a database configured it
+is one library shared by every PC in the school, which is the setup described in
+`supabase/README.md`.
 
 ## What it does
 
@@ -17,37 +22,38 @@ step, no accounts, no keys.
   (with days late), or returned. Filter by All / Out / Overdue / Returned, and
   take a book back to free the copy.
 
+## Signing in
+
+The app opens on a username and password screen: **BPS / LIB2026**. It keeps a
+casual visitor out of the records. It is not security, because those two strings
+are in the page source where anyone can read them. What actually protects the
+records is the database login described in `supabase/README.md`.
+
+Sign out is in the footer, for a shared machine.
+
 ## Where the records are kept
 
-In the browser's local storage on the device that uses it (`banasthali.library.v1`).
-That means it works today with nothing to set up, and it also means the records
-live in one browser: a different device, or a different browser, starts empty.
-Clearing site data clears the records.
+Every screen talks to one store, and the store talks to one adapter. Which
+adapter is decided in `assets/storage.js`:
 
-## Moving to a shared database later
+- Nothing configured: browser storage on this device (`banasthali.library.v1`).
+  Works with no setup, and the records live in that one browser.
+- `REMOTE` filled in: the shared Supabase database. Every PC sees the same
+  books and issues, and each tab re-checks every 15 seconds so changes appear
+  without reloading.
 
-Every screen talks to one store, and the store talks to one adapter. The only
-line that decides where data lives is in `assets/storage.js`:
-
-```js
-function createLibraryStore() {
-  return new LibraryStore(new LocalAdapter());
-}
-```
-
-A `RemoteAdapter` with the same two methods (`load` and `save` over the same
-`{ books, issues, seq }` document) is already sketched in that file, unconfigured
-and unused. To share records across devices, fill in its URL and publishable
-key and pass it instead of `LocalAdapter`. No screen code changes.
+The screens do not know or care which one is in use.
 
 ## Files
 
 ```
-index.html            the three tabs
-assets/styles.css     the styling
-assets/storage.js     storage layer: adapters and the store
-assets/app.js         the screens
-assets/favicon.svg    the tab icon
+index.html              the sign-in screen and the three tabs
+assets/styles.css       the styling
+assets/storage.js       storage layer: browser adapter, database adapter, the store
+assets/app.js           the screens, the sign-in gate, the refresh timer
+assets/favicon.svg      the tab icon
+supabase/schema.sql     the database: tables, copy limit, derived availability, policies
+supabase/README.md      how to set the shared database up, and what it protects
 ```
 
 ## Running it locally
