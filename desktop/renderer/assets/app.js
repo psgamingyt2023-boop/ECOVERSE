@@ -69,7 +69,14 @@
   /* ---------- books ---------- */
 
   function renderBooks() {
+    var mark = fingerprint(state.books);
+    if (mark === lastDrawn.books) return;
+    lastDrawn.books = mark;
+
     var body = $('books-table').querySelector('tbody');
+    var box = scrollBox(body);
+    var scroll = box ? box.scrollTop : 0;
+    var pageTop = pageScroll();
     body.innerHTML = '';
     var books = state.books;
     $('books-count').textContent = books.length ? '(' + books.length + ')' : '';
@@ -132,6 +139,44 @@
       tr.appendChild(actions);
       body.appendChild(tr);
     });
+    if (box) box.scrollTop = scroll;
+    setPageScroll(pageTop);
+  }
+
+  /*
+   * With a few hundred issues on a busy desk the window re-reads the records
+   * every few seconds. Rebuilding the table when nothing has changed would
+   * flicker, drop the scroll position and steal clicks, so each table keeps a
+   * fingerprint of what it last drew and redraws only when that changes.
+   */
+  var lastDrawn = { books: '', issues: '' };
+
+  function fingerprint(value) {
+    var text = JSON.stringify(value);
+    var hash = 5381;
+    for (var i = 0; i < text.length; i++) {
+      hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+    }
+    return text.length + ':' + hash;
+  }
+
+  function pageScroll() {
+    var root = document.scrollingElement || document.documentElement;
+    return root ? root.scrollTop : 0;
+  }
+
+  function setPageScroll(top) {
+    var root = document.scrollingElement || document.documentElement;
+    if (root && top) root.scrollTop = top;
+  }
+
+  function scrollBox(body) {
+    var node = body.parentNode;
+    while (node && node.nodeType === 1) {
+      if (node.classList && node.classList.contains('table-scroll')) return node;
+      node = node.parentNode;
+    }
+    return null;
   }
 
   function refreshBooks() {
@@ -354,114 +399,10 @@
 
   function showDataFile() {
     return store.adapter.info().then(function (info) {
-      if (info.mode === 'cloud') {
-        $('foot-note').textContent = 'Banasthali School library records. Online database ' +
-          (info.cloud && info.cloud.host ? info.cloud.host : '') +
-          ', so every PC sees the same records.';
-        $('choose-folder').setAttribute('hidden', '');
-      } else {
-        $('foot-note').textContent = 'Banasthali School library records. Records folder: ' +
-          (info.dataDir || info.dataFile || '');
-        $('choose-folder').removeAttribute('hidden');
-      }
+      $('foot-note').textContent = 'Banasthali School library records. Records folder: ' +
+        (info.dataDir || info.dataFile || '');
       return info;
     }).catch(function () { /* the footer is not worth an error message */ });
-  }
-
-  /* ---------- records location ---------- */
-
-  function cloudFields() {
-    return {
-      host: $('cloud-host').value.trim(),
-      port: Number($('cloud-port').value) || 5432,
-      database: $('cloud-database').value.trim() || 'postgres',
-      user: $('cloud-user').value.trim(),
-      password: $('cloud-password').value,
-      ssl: $('cloud-ssl').checked
-    };
-  }
-
-  function syncMode() {
-    var online = $('mode-cloud').checked;
-    $('cloud-fields').hidden = !online;
-  }
-
-  function openSettings() {
-    return store.adapter.info().then(function (info) {
-      var cloud = info.cloud || {};
-      $('folder-path').textContent = info.dataDir || info.dataFile || '';
-      $('mode-folder').checked = info.mode !== 'cloud';
-      $('mode-cloud').checked = info.mode === 'cloud';
-      $('cloud-host').value = cloud.host || '';
-      $('cloud-port').value = cloud.port || 5432;
-      $('cloud-database').value = cloud.database || 'postgres';
-      $('cloud-user').value = cloud.user || '';
-      $('cloud-password').value = '';
-      $('cloud-password').placeholder = cloud.hasPassword ? 'Saved on this PC — leave blank to keep it' : '';
-      $('cloud-ssl').checked = cloud.ssl !== false;
-      message($('settings-msg'), '');
-      syncMode();
-      $('settings-dialog').showModal();
-      return info;
-    }).catch(function (err) {
-      message($('book-msg'), errorText(err));
-    });
-  }
-
-  function wireSettings() {
-    var dialog = $('settings-dialog');
-    if (!dialog || !dialog.showModal) return;
-
-    $('storage-settings').removeAttribute('hidden');
-    $('storage-settings').addEventListener('click', openSettings);
-    $('mode-folder').addEventListener('change', syncMode);
-    $('mode-cloud').addEventListener('change', syncMode);
-    $('settings-cancel').addEventListener('click', function () { dialog.close(); });
-
-    $('settings-folder').addEventListener('click', function () {
-      store.adapter.chooseFolder().then(function (reply) {
-        if (!reply || reply.canceled) return;
-        $('folder-path').textContent = reply.dataFile || '';
-        message($('settings-msg'), 'Records folder set. Save to start using it.', true);
-        return showDataFile();
-      }).catch(function (err) {
-        message($('settings-msg'), errorText(err));
-      });
-    });
-
-    $('settings-test').addEventListener('click', function () {
-      var btn = this;
-      btn.disabled = true;
-      message($('settings-msg'), 'Reaching the database…', true);
-      store.adapter.testSettings({ cloud: cloudFields() }).then(function (reply) {
-        message($('settings-msg'), 'Connected. ' + reply.books + ' books and ' + reply.issues +
-          ' issue records are already in that database.', true);
-      }).catch(function (err) {
-        message($('settings-msg'), errorText(err));
-      }).then(function () { btn.disabled = false; });
-    });
-
-    $('settings-form').addEventListener('submit', function (event) {
-      event.preventDefault();
-      var btn = $('settings-save');
-      btn.disabled = true;
-      message($('settings-msg'), 'Saving…', true);
-      store.adapter.saveSettings({
-        mode: $('mode-cloud').checked ? 'cloud' : 'folder',
-        cloud: cloudFields()
-      }).then(function (reply) {
-        dialog.close();
-        return showDataFile().then(function () {
-          return Promise.all([refreshBooks(), refreshIssues()]);
-        }).then(function () {
-          message($('book-msg'), reply.mode === 'cloud'
-            ? 'Now using the online database. ' + reply.books + ' books are there.'
-            : 'Now using the records folder on this PC.', true);
-        });
-      }).catch(function (err) {
-        message($('settings-msg'), errorText(err));
-      }).then(function () { btn.disabled = false; });
-    });
   }
 
   function setDates() {
@@ -473,9 +414,16 @@
   /* ---------- records ---------- */
 
   function renderIssues() {
-    var body = $('records-table').querySelector('tbody');
-    body.innerHTML = '';
     var today = global.Library.todayISO();
+    var mark = fingerprint({ issues: state.issues, filter: state.filter, today: today });
+    if (mark === lastDrawn.issues) return;
+    lastDrawn.issues = mark;
+
+    var body = $('records-table').querySelector('tbody');
+    var box = scrollBox(body);
+    var scroll = box ? box.scrollTop : 0;
+    var pageTop = pageScroll();
+    body.innerHTML = '';
 
     var rows = state.issues.filter(function (issue) {
       if (state.filter === 'all') return true;
@@ -563,6 +511,8 @@
       tr.appendChild(actions);
       body.appendChild(tr);
     });
+    if (box) box.scrollTop = scroll;
+    setPageScroll(pageTop);
   }
 
   function refreshIssues() {
@@ -742,9 +692,9 @@
 
     if (store.isDesktop) {
       showDataFile();
-      wireSettings();
       var choose = $('choose-folder');
       if (choose) {
+        choose.removeAttribute('hidden');
         choose.addEventListener('click', function () {
           store.adapter.chooseFolder().then(function (reply) {
             if (!reply || reply.canceled) return;

@@ -164,74 +164,12 @@
 <footer class="wrap foot">
   <p id="foot-note">Banasthali School library records. Saved in this browser on this device.</p>
   <span class="foot-actions">
-    <button class="btn-link" type="button" id="storage-settings" hidden>Records location</button>
     <button class="btn-link" type="button" id="choose-folder" hidden>Change records folder</button>
     <button class="btn-link" type="button" id="sign-out">Sign out</button>
   </span>
 </footer>
 
-<dialog id="settings-dialog" class="dialog" aria-labelledby="settings-heading">
-  <form id="settings-form" class="form dialog-form" autocomplete="off">
-    <h2 id="settings-heading">Where the records live</h2>
-    <p class="hint">Every PC that signs in has to point at the same place, or each one keeps its own books.</p>
 
-    <label class="choice">
-      <input type="radio" name="storage-mode" id="mode-folder" value="folder">
-      <span>
-        <strong>This PC or a shared folder</strong>
-        <span class="hint" id="folder-path"></span>
-      </span>
-    </label>
-    <div class="choice-action">
-      <button class="btn-link" type="button" id="settings-folder">Choose a folder</button>
-    </div>
-
-    <label class="choice">
-      <input type="radio" name="storage-mode" id="mode-cloud" value="cloud">
-      <span>
-        <strong>Online database</strong>
-        <span class="hint">The school's Supabase database. Works from any PC with internet, no shared folder needed.</span>
-      </span>
-    </label>
-
-    <div class="cloud-fields" id="cloud-fields" hidden>
-      <div class="field field-wide">
-        <label for="cloud-host">Host</label>
-        <input id="cloud-host" type="text" spellcheck="false" placeholder="db.example.com">
-      </div>
-      <div class="field">
-        <label for="cloud-port">Port</label>
-        <input id="cloud-port" type="text" inputmode="numeric" value="5432">
-      </div>
-      <div class="field">
-        <label for="cloud-database">Database</label>
-        <input id="cloud-database" type="text" spellcheck="false" value="postgres">
-      </div>
-      <div class="field field-wide">
-        <label for="cloud-user">User</label>
-        <input id="cloud-user" type="text" spellcheck="false" placeholder="postgres.projectref">
-      </div>
-      <div class="field field-wide">
-        <label for="cloud-password">Database password</label>
-        <input id="cloud-password" type="password" spellcheck="false" autocomplete="new-password">
-        <p class="hint">Kept encrypted by Windows on this PC. You type it once per PC.</p>
-      </div>
-      <label class="choice check">
-        <input type="checkbox" id="cloud-ssl" checked>
-        <span>Require an encrypted connection</span>
-      </label>
-    </div>
-
-    <p class="form-msg" id="settings-msg" role="status" aria-live="polite"></p>
-
-    <div class="dialog-actions">
-      <button class="btn-link" type="button" id="settings-test">Test connection</button>
-      <span class="spacer"></span>
-      <button class="btn-link" type="button" id="settings-cancel">Cancel</button>
-      <button class="btn btn-primary" type="submit" id="settings-save">Save</button>
-    </div>
-  </form>
-</dialog>
 
 <script src="assets/storage.js"></script>
 <script src="assets/app.js"></script>

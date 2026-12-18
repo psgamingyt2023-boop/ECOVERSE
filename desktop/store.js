@@ -4,19 +4,27 @@
  * The records file and the rules that protect it.
  *
  * Everything the app does to the records happens here, in the main process:
- * the renderer asks for a change, this checks it, writes the file, and hands
- * back the new state. Two PCs can point at the same file on a shared folder,
- * so every change takes a lock, re-reads the file, applies the change and
- * writes it back. Nothing is ever edited from a stale copy.
+ * the window asks for a change, this checks it, writes the file, and hands back
+ * the new state. Two PCs can point at the same file on a shared folder, so
+ * every change takes a lock, re-reads the file, applies the change and writes
+ * it back. Nothing is ever edited from a stale copy.
+ *
+ * A save is written to a temporary file, flushed to the disk, and only then
+ * renamed over the records file, so a power cut either leaves the old file or
+ * the new one and never half of either. The previous good file is kept beside
+ * it as <name>.backup and is used automatically if the main file is ever
+ * unreadable.
  */
 
 const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 
 const EMPTY = () => ({ version: 1, books: [], issues: [], seq: 0 });
-const LOCK_TIMEOUT_MS = 4000;
-const LOCK_STALE_MS = 15000;
+const LOCK_TIMEOUT_MS = 6000;
+const LOCK_STALE_MS = 20000;
+const LIMITS = { title: 200, author: 120, studentName: 120, studentClass: 20, studentSection: 10 };
 
 function fail(message) {
   const err = new Error(message);
@@ -48,84 +56,145 @@ function normalize(raw) {
   return state;
 }
 
-function sleep(ms) {
-  const until = Date.now() + ms;
-  while (Date.now() < until) { /* small busy wait, this runs once per click */ }
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/* The difference between a folder that is gone and a file that is wrong matters
+ * to the person at the desk, so the two get different sentences. */
+function networkTrouble(err) {
+  const code = err && err.code;
+  return code === 'ENOENT' || code === 'EACCES' || code === 'EPERM' || code === 'ENOTDIR' ||
+    code === 'ETIMEDOUT' || code === 'ENETUNREACH' || code === 'EHOSTDOWN' || code === 'ENODEV' ||
+    code === 'EBUSY' || code === 'ENOSPC' || code === 'EROFS' || code === 'EIO' || code === 'UNKNOWN';
 }
 
 class RecordsFile {
   constructor(filePath) {
     this.file = filePath;
     this.lockFile = filePath + '.lock';
+    this.backup = filePath + '.backup';
   }
 
-  read() {
+  async _readFile(file) {
+    return normalize(JSON.parse(await fsp.readFile(file, 'utf8')));
+  }
+
+  /*
+   * Read the records. If the main file cannot be read, fall back to the copy
+   * kept beside it and put it back in place, so a half-written file or a file
+   * lost to a power cut costs nothing.
+   */
+  async read() {
+    let mainError = null;
     try {
-      return normalize(JSON.parse(fs.readFileSync(this.file, 'utf8')));
+      return await this._readFile(this.file);
     } catch (err) {
-      if (err.code === 'ENOENT') return EMPTY();
-      // A half-written or hand-edited file must not take the app down.
-      throw fail('The records file could not be read. It is at ' + this.file +
-        '. Check that the folder is reachable, or restore the file from a backup.');
+      mainError = err;
+      if (networkTrouble(err) && err.code !== 'ENOENT') {
+        throw fail('The records folder could not be reached. It is at ' + path.dirname(this.file) +
+          '. Check the network or the drive, then try again.');
+      }
+    }
+
+    try {
+      const recovered = await this._readFile(this.backup);
+      try { await this.write(recovered); } catch (e) { /* the copy is still usable in memory */ }
+      return recovered;
+    } catch (err) {
+      if (mainError && mainError.code === 'ENOENT') return EMPTY();
+      throw fail('The records file could not be read and the backup beside it could not be read either. ' +
+        'It is at ' + this.file + '. Restore it from a copy, or check the folder is reachable.');
     }
   }
 
-  write(state) {
+  async write(state) {
     const dir = path.dirname(this.file);
-    fs.mkdirSync(dir, { recursive: true });
     const tmp = this.file + '.' + process.pid + '.tmp';
     const body = JSON.stringify(state, null, 2);
-    fs.writeFileSync(tmp, body, 'utf8');
-    fs.renameSync(tmp, this.file);
+    let handle = null;
+    try {
+      await fsp.mkdir(dir, { recursive: true });
+      handle = await fsp.open(tmp, 'w');
+      await handle.writeFile(body, 'utf8');
+      await handle.sync();       // the bytes are on the disk, not just in the cache
+      await handle.close();
+      handle = null;
+      try {
+        if (fs.existsSync(this.file)) await fsp.copyFile(this.file, this.backup);
+      } catch (e) { /* a backup is a bonus, not a condition of saving */ }
+      await fsp.rename(tmp, this.file);
+      try {
+        const dh = await fsp.open(dir, 'r');
+        try { await dh.sync(); } finally { await dh.close(); }
+      } catch (e) { /* Windows and some network shares will not open a folder; the rename still happened */ }
+    } catch (err) {
+      try { if (handle) await handle.close(); } catch (e) { /* already closed */ }
+      try { await fsp.unlink(tmp); } catch (e) { /* it may never have been created */ }
+      if (networkTrouble(err)) {
+        throw fail('The change was not saved: the records folder could not be reached. It is at ' + dir +
+          '. Check the network or the drive, then try again.');
+      }
+      throw fail('The change was not saved. ' + (err && err.message ? err.message : ''));
+    }
   }
 
-  // One writer at a time, across processes and across PCs when the file is on
-  // a shared folder.
-  _acquire() {
+  /* One writer at a time, across processes and across PCs when the file is on
+   * a shared folder. A lock left behind by a PC that died is taken over once it
+   * is clearly stale. */
+  async _acquire() {
     const started = Date.now();
     for (;;) {
       try {
-        const fd = fs.openSync(this.lockFile, 'wx');
-        fs.writeSync(fd, String(process.pid));
-        fs.closeSync(fd);
+        const handle = await fsp.open(this.lockFile, 'wx');
+        try {
+          await handle.writeFile(String(process.pid), 'utf8');
+        } finally {
+          await handle.close();
+        }
         return;
       } catch (err) {
-        if (err.code !== 'EEXIST') throw fail('Could not write to the records folder: ' + err.message);
+        if (err.code !== 'EEXIST') {
+          if (networkTrouble(err)) {
+            throw fail('The records folder could not be reached, so nothing was saved. Check the network ' +
+              'or the drive, then try again.');
+          }
+          throw fail('Could not write to the records folder: ' + err.message);
+        }
         try {
-          const age = Date.now() - fs.statSync(this.lockFile).mtimeMs;
+          const info = await fsp.stat(this.lockFile);
+          const age = Date.now() - info.mtimeMs;
           if (age > LOCK_STALE_MS) {
-            fs.unlinkSync(this.lockFile);   // a PC that died mid-write
+            await fsp.unlink(this.lockFile);   // a PC that died mid-write
             continue;
           }
         } catch (e) { /* the lock just went away, try again */ }
         if (Date.now() - started > LOCK_TIMEOUT_MS) {
           throw fail('The records are being changed on another PC right now. Try again in a moment.');
         }
-        sleep(40);
+        await wait(40);
       }
     }
   }
 
-  _release() {
-    try { fs.unlinkSync(this.lockFile); } catch (e) { /* already gone */ }
+  async _release() {
+    try { await fsp.unlink(this.lockFile); } catch (e) { /* already gone */ }
   }
 
-  mutate(op) {
-    // First run on a fresh PC: the folder the records live in may not exist
-    // yet, and the lock file has to go somewhere.
+  async mutate(op) {
+    // First run on a fresh PC: the folder the records live in may not exist yet.
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      await fsp.mkdir(path.dirname(this.file), { recursive: true });
     } catch (err) {
-      throw fail('The records folder could not be created: ' + this.file + '. ' + err.message);
+      throw fail('The records folder could not be created: ' + path.dirname(this.file) + '. ' + err.message);
     }
-    this._acquire();
+
+    await this._acquire();
     try {
-      const state = this.read();
+      const state = await this.read();
       const result = apply(state, op);
-      this.write(state);
+      await this.write(state);
       return { state, result };
     } finally {
-      this._release();
+      await this._release();
     }
   }
 
@@ -138,6 +207,13 @@ class RecordsFile {
 
 function activeIssues(state, bookId) {
   return state.issues.filter((i) => i.bookId === bookId && !i.returnedAt).length;
+}
+
+function within(value, field, label) {
+  const text = clean(value);
+  const max = LIMITS[field];
+  if (text.length > max) throw fail(label + ' is too long. Keep it to ' + max + ' characters or fewer.');
+  return text;
 }
 
 function apply(state, op) {
@@ -153,13 +229,14 @@ function apply(state, op) {
 }
 
 function addBook(state, op) {
-  const title = clean(op.title);
-  const author = clean(op.author);
+  const title = within(op.title, 'title', 'The title');
+  const author = within(op.author, 'author', 'The author');
   const copies = Math.floor(Number(op.copies));
 
   if (!title) throw fail('Enter the book title.');
   if (!author) throw fail('Enter the author.');
-  if (!isFinite(copies) || copies < 1) throw fail('Copies must be 1 or more.');
+  if (!isFinite(copies)) throw fail('Enter how many copies the library has.');
+  if (copies < 1) throw fail('Copies must be 1 or more.');
   if (copies > 999) throw fail('Copies cannot be more than 999.');
 
   const same = state.books.find(
@@ -195,9 +272,9 @@ function removeBook(state, op) {
 }
 
 function issueBook(state, op) {
-  const studentName = clean(op.studentName);
-  const studentClass = clean(op.studentClass);
-  const studentSection = clean(op.studentSection);
+  const studentName = within(op.studentName, 'studentName', 'The student name');
+  const studentClass = within(op.studentClass, 'studentClass', 'The class');
+  const studentSection = within(op.studentSection, 'studentSection', 'The section');
   const issueDate = clean(op.issueDate);
   const dueDate = clean(op.dueDate);
 

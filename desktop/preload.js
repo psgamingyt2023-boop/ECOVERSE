@@ -21,7 +21,5 @@ contextBridge.exposeInMainWorld('desktop', {
   state: () => invoke('library:state'),
   mutate: (op) => invoke('library:mutate', op),
   info: () => invoke('library:info'),
-  chooseFolder: () => invoke('library:chooseFolder'),
-  testSettings: (payload) => invoke('settings:test', payload),
-  saveSettings: (payload) => invoke('settings:save', payload)
+  chooseFolder: () => invoke('library:chooseFolder')
 });

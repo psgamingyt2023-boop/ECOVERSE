@@ -189,15 +189,6 @@
     return this._call('chooseFolder');
   };
 
-  // Records location: the network folder, or the school's online database.
-  DesktopAdapter.prototype.testSettings = function (payload) {
-    return this._call('testSettings', payload);
-  };
-
-  DesktopAdapter.prototype.saveSettings = function (payload) {
-    return this._call('saveSettings', payload);
-  };
-
   /* ---------- shared database adapter ---------- */
 
   /*
