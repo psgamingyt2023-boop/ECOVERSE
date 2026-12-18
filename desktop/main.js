@@ -1,10 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { RecordsFile } = require('./store');
+const { CloudRecords } = require('./cloud');
 
 const STAFF_USER = 'BPS';
 const DEFAULT_PASSWORD = 'LIB2026';
@@ -32,15 +33,19 @@ function loadConfig() {
   } catch (err) {
     config = {};
   }
+  if (config.mode !== 'cloud') config.mode = 'folder';
   if (!config.dataFile) config.dataFile = defaultDataFile();
+  if (!config.cloud || typeof config.cloud !== 'object') {
+    config.cloud = { host: '', port: 5432, database: 'postgres', user: '', password: '', ssl: true };
+  }
   if (!config.passwordSalt || !config.passwordHash) {
-    // First run: the staff password is the one that was asked for, stored as a
-    // scrypt hash so the file does not contain the password itself.
+    // First run: the staff password that was asked for, stored as a scrypt hash
+    // so no file contains the password itself.
     config.passwordSalt = crypto.randomBytes(16).toString('hex');
     config.passwordHash = hashPassword(DEFAULT_PASSWORD, config.passwordSalt);
   }
   saveConfig();
-  records = new RecordsFile(config.dataFile);
+  makeRecords();
 }
 
 function saveConfig() {
@@ -52,10 +57,70 @@ function saveConfig() {
   }
 }
 
-function setDataFile(file) {
-  config.dataFile = file;
-  saveConfig();
-  records = new RecordsFile(file);
+// The database password is kept encrypted with the operating system's own
+// keychain where that is available, so it is not sitting in a text file.
+function readCloudPassword() {
+  const stored = (config.cloud && config.cloud.password) || '';
+  if (!stored) return '';
+  if (!stored.startsWith('enc:')) return stored;   // older settings file
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return '';
+    return safeStorage.decryptString(Buffer.from(stored.slice(4), 'base64'));
+  } catch (err) {
+    return '';
+  }
+}
+
+function writeCloudPassword(plain) {
+  if (!plain) { config.cloud.password = ''; return; }
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      config.cloud.password = 'enc:' + safeStorage.encryptString(String(plain)).toString('base64');
+      return;
+    }
+  } catch (err) { /* fall through to plain */ }
+  config.cloud.password = String(plain);
+}
+
+function cloudSettings() {
+  const c = config.cloud || {};
+  return {
+    host: c.host,
+    port: c.port || 5432,
+    database: c.database || 'postgres',
+    user: c.user,
+    password: readCloudPassword(),
+    ssl: c.ssl !== false
+  };
+}
+
+function makeRecords() {
+  if (records && typeof records.close === 'function') {
+    try { records.close(); } catch (err) { /* nothing to close */ }
+  }
+  if (config.mode === 'cloud') {
+    records = new CloudRecords(cloudSettings());
+  } else {
+    records = new RecordsFile(config.dataFile);
+  }
+}
+
+function settingsSummary() {
+  return {
+    mode: config.mode,
+    dataFile: config.dataFile,
+    dataDir: path.dirname(config.dataFile),
+    version: app.getVersion(),
+    defaultDataFile: defaultDataFile(),
+    cloud: {
+      host: (config.cloud && config.cloud.host) || '',
+      port: (config.cloud && config.cloud.port) || 5432,
+      database: (config.cloud && config.cloud.database) || 'postgres',
+      user: (config.cloud && config.cloud.user) || '',
+      ssl: !config.cloud || config.cloud.ssl !== false,
+      hasPassword: !!readCloudPassword()
+    }
+  };
 }
 
 /* ---------- window ---------- */
@@ -79,7 +144,6 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
-  // Links open in the normal browser, never inside the app.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -138,21 +202,17 @@ handle('auth:changePassword', ({ currentPassword, newPassword }) => {
   return { changed: true };
 });
 
-handle('library:state', () => {
+handle('library:state', async () => {
   requireUnlocked();
-  return records.snapshot();
+  return await records.snapshot();
 });
 
-handle('library:mutate', (op) => {
+handle('library:mutate', async (op) => {
   requireUnlocked();
-  return records.mutate(op);
+  return await records.mutate(op);
 });
 
-handle('library:info', () => ({
-  dataFile: config.dataFile,
-  version: app.getVersion(),
-  defaultDataFile: defaultDataFile()
-}));
+handle('library:info', () => settingsSummary());
 
 handle('library:chooseFolder', async () => {
   requireUnlocked();
@@ -164,21 +224,73 @@ handle('library:chooseFolder', async () => {
   if (result.canceled || !result.filePaths.length) return { canceled: true, dataFile: config.dataFile };
 
   const chosen = path.join(result.filePaths[0], 'library-records.json');
-  // If the folder already has records, keep them. If not, start from what is
-  // here so a move does not lose the books already added.
   if (!fs.existsSync(chosen)) {
     try {
       fs.mkdirSync(path.dirname(chosen), { recursive: true });
       const current = records.snapshot();
-      if (current.books.length || current.issues.length) {
+      if (current && (current.books.length || current.issues.length)) {
         fs.writeFileSync(chosen, JSON.stringify(current, null, 2), 'utf8');
       }
     } catch (err) {
       throw new Error('That folder cannot be written to: ' + err.message);
     }
   }
-  setDataFile(chosen);
+  config.dataFile = chosen;
+  saveConfig();
+  makeRecords();
   return { canceled: false, dataFile: chosen };
+});
+
+// Test the online database without saving anything.
+handle('settings:test', async (payload) => {
+  requireUnlocked();
+  const cloud = payload.cloud || {};
+  const password = cloud.password ? String(cloud.password) : readCloudPassword();
+  const probe = new CloudRecords({
+    host: cloud.host,
+    port: cloud.port || 5432,
+    database: cloud.database || 'postgres',
+    user: cloud.user,
+    password,
+    ssl: cloud.ssl !== false
+  });
+  try {
+    await probe.ready();
+    const state = await probe.snapshot();
+    return { books: state.books.length, issues: state.issues.length };
+  } finally {
+    try { await probe.close(); } catch (err) { /* already closed */ }
+  }
+});
+
+handle('settings:save', async (payload) => {
+  requireUnlocked();
+  const mode = payload.mode === 'cloud' ? 'cloud' : 'folder';
+
+  if (mode === 'cloud') {
+    const cloud = payload.cloud || {};
+    if (!cloud.host) throw new Error('Enter the database host.');
+    if (!cloud.user) throw new Error('Enter the database user.');
+    // No password is not an error on its own: some databases accept the
+    // connection without one. The connection attempt says so if it does not.
+    config.cloud = {
+      host: String(cloud.host).trim(),
+      port: Number(cloud.port) || 5432,
+      database: String(cloud.database || 'postgres').trim(),
+      user: String(cloud.user).trim(),
+      ssl: cloud.ssl !== false,
+      password: (config.cloud && config.cloud.password) || ''
+    };
+    if (cloud.password) writeCloudPassword(cloud.password);
+  }
+
+  config.mode = mode;
+  saveConfig();
+  makeRecords();
+
+  // Prove the choice works before the window reloads into it.
+  const state = await records.snapshot();
+  return { mode, books: state.books.length, issues: state.issues.length };
 });
 
 /* ---------- app ---------- */
