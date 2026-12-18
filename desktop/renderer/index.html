@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library Records — Banasthali School</title>
+<meta name="description" content="Library records for Banasthali School: add books, issue them to students, and track what is out and overdue.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body class="locked">
+
+<div class="gate" id="gate">
+  <form class="gate-card" id="gate-form" autocomplete="off" novalidate>
+    <p class="gate-school">Banasthali School</p>
+    <h2 class="gate-title">Library records</h2>
+    <div class="field">
+      <label for="gate-user">Username</label>
+      <input id="gate-user" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    </div>
+    <div class="field">
+      <label for="gate-pass">Password</label>
+      <input id="gate-pass" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-primary gate-btn" type="submit">Open records</button>
+    <p class="form-msg" id="gate-msg" role="status" aria-live="polite"></p>
+  </form>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <h1>Banasthali School</h1>
+    <p class="sub">Library records</p>
+  </div>
+</header>
+
+<nav class="tabs wrap" aria-label="Sections">
+  <button class="tab" type="button" data-tab="books" aria-selected="true">Books</button>
+  <button class="tab" type="button" data-tab="issue" aria-selected="false">Issue</button>
+  <button class="tab" type="button" data-tab="records" aria-selected="false">Records</button>
+</nav>
+
+<main class="wrap">
+
+  <!-- BOOKS -->
+  <section class="panel" id="panel-books" aria-labelledby="books-heading">
+    <h2 id="books-heading">Add a book</h2>
+    <form id="book-form" class="form" autocomplete="off" novalidate>
+      <div class="field field-wide">
+        <label for="book-title">Title</label>
+        <input id="book-title" name="title" type="text" required maxlength="160" placeholder="e.g. Gunahon Ka Devta">
+      </div>
+      <div class="field field-wide">
+        <label for="book-author">Author</label>
+        <input id="book-author" name="author" type="text" required maxlength="120" placeholder="e.g. Dharamvir Bharati">
+      </div>
+      <div class="field">
+        <label for="book-copies">Copies</label>
+        <input id="book-copies" name="copies" type="number" min="1" max="999" step="1" value="1" required>
+      </div>
+      <div class="field field-action">
+        <button class="btn btn-primary" type="submit">Save book</button>
+      </div>
+      <p class="form-msg" id="book-msg" role="status" aria-live="polite"></p>
+    </form>
+
+    <h2 class="section-head">Saved books <span class="count" id="books-count"></span></h2>
+    <div class="table-scroll">
+      <table class="table" id="books-table">
+        <thead>
+          <tr>
+            <th scope="col">Book ID</th>
+            <th scope="col">Title</th>
+            <th scope="col">Author</th>
+            <th scope="col" class="num">Copies</th>
+            <th scope="col" class="num">Available</th>
+            <th scope="col"><span class="sr-only">Remove</span></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="empty" id="books-empty" hidden>No books yet. Add the first one above.</p>
+  </section>
+
+  <!-- ISSUE -->
+  <section class="panel" id="panel-issue" hidden aria-labelledby="issue-heading">
+    <h2 id="issue-heading">Issue a book</h2>
+    <form id="issue-form" class="form" autocomplete="off" novalidate>
+
+      <div class="field field-wide book-field">
+        <label for="book-search">Book</label>
+        <div class="combo">
+          <input id="book-search" type="text" role="combobox" aria-expanded="false"
+                 aria-controls="book-options" aria-autocomplete="list" aria-describedby="book-search-hint"
+                 placeholder="Type a title, author or book ID" autocomplete="off" spellcheck="false">
+          <button class="combo-clear" type="button" id="book-clear" hidden aria-label="Clear book">Clear</button>
+          <ul class="combo-list" id="book-options" role="listbox" hidden></ul>
+        </div>
+        <p class="hint" id="book-search-hint">Start typing and pick the book from the list.</p>
+      </div>
+
+      <div class="field field-wide">
+        <label for="student-name">Student name</label>
+        <input id="student-name" name="studentName" type="text" required maxlength="120" placeholder="e.g. Ananya Sharma">
+      </div>
+      <div class="field">
+        <label for="student-class">Class</label>
+        <input id="student-class" name="studentClass" type="text" required maxlength="20" placeholder="e.g. 8">
+      </div>
+      <div class="field">
+        <label for="student-section">Section</label>
+        <input id="student-section" name="studentSection" type="text" required maxlength="10" placeholder="e.g. B">
+      </div>
+      <div class="field">
+        <label for="issue-date">Issue date</label>
+        <input id="issue-date" name="issueDate" type="date" required>
+      </div>
+      <div class="field">
+        <label for="due-date">Return deadline</label>
+        <input id="due-date" name="dueDate" type="date" required>
+      </div>
+
+      <div class="field field-action">
+        <button class="btn btn-primary" type="submit">Issue book</button>
+      </div>
+      <p class="form-msg" id="issue-msg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <!-- RECORDS -->
+  <section class="panel" id="panel-records" hidden aria-labelledby="records-heading">
+    <h2 id="records-heading">Issued books</h2>
+    <div class="toolbar">
+      <div class="filters" role="group" aria-label="Filter records">
+        <button class="chip" type="button" data-filter="all" aria-pressed="true">All</button>
+        <button class="chip" type="button" data-filter="out" aria-pressed="false">Out</button>
+        <button class="chip" type="button" data-filter="overdue" aria-pressed="false">Overdue</button>
+        <button class="chip" type="button" data-filter="returned" aria-pressed="false">Returned</button>
+      </div>
+      <p class="summary" id="records-summary"></p>
+    </div>
+    <div class="table-scroll">
+      <table class="table" id="records-table">
+        <thead>
+          <tr>
+            <th scope="col">Student</th>
+            <th scope="col">Class</th>
+            <th scope="col">Book</th>
+            <th scope="col">Issued</th>
+            <th scope="col">Deadline</th>
+            <th scope="col">Status</th>
+            <th scope="col"><span class="sr-only">Return</span></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="empty" id="records-empty" hidden>Nothing issued yet. Issue a book from the Issue tab.</p>
+  </section>
+
+</main>
+
+<footer class="wrap foot">
+  <p id="foot-note">Banasthali School library records. Saved in this browser on this device.</p>
+  <span class="foot-actions">
+    <button class="btn-link" type="button" id="choose-folder" hidden>Change records folder</button>
+    <button class="btn-link" type="button" id="sign-out">Sign out</button>
+  </span>
+</footer>
+
+<script src="assets/storage.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+{
+  "name": "banasthali-library-records",
+  "productName": "Banasthali Library Records",
+  "version": "1.0.0",
+  "description": "Library records for Banasthali School",
+  "main": "main.js",
+  "author": "Banasthali School",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "school.banasthali.library",
+    "productName": "Banasthali Library Records",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "store.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "signAndEditExecutable": false,
+      "artifactName": "BanasthaliLibraryRecords-Setup-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Library Records",
+      "artifactName": "BanasthaliLibraryRecords-Setup-${version}.exe"
+    }
+  }
+}
