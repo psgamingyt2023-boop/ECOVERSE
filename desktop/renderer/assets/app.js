@@ -228,9 +228,9 @@
         state.selectedBook = fresh || null;
         if (!fresh) clearSelection();
       }
+      refreshRecovered();
     }).catch(function (err) {
-      if (err && err.needsSignIn) { global.location.reload(); return; }
-      message($('book-msg'), errorText(err));
+      refreshFailed(err);
     });
   }
 
@@ -436,6 +436,28 @@
     });
   }
 
+  // A refresh can fail because the shared folder went away. That has to be
+  // visible from any tab, so it goes in the footer and clears itself when the
+  // folder comes back.
+  var footerError = false;
+
+  function refreshFailed(err) {
+    if (err && err.needsSignIn) { global.location.reload(); return; }
+    footerError = true;
+    var text = errorText(err);
+    $('foot-note').textContent = text;
+    message($('book-msg'), text);
+    message($('issue-msg'), text);
+  }
+
+  function refreshRecovered() {
+    if (!footerError) return;
+    footerError = false;
+    message($('book-msg'), '');
+    message($('issue-msg'), '');
+    showDataFile();
+  }
+
   function showDataFile() {
     return store.adapter.info().then(function (info) {
       $('foot-note').textContent = 'Banasthali School library records. Records folder: ' +
@@ -558,9 +580,9 @@
     return store.listIssues().then(function (issues) {
       state.issues = issues;
       renderIssues();
+      refreshRecovered();
     }).catch(function (err) {
-      if (err && err.needsSignIn) { global.location.reload(); return; }
-      message($('issue-msg'), errorText(err));
+      refreshFailed(err);
     });
   }
 

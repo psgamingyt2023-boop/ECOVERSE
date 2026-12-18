@@ -421,3 +421,6 @@ input[aria-invalid="true"] { border-color: var(--alert); }
 }
 .copies-cell .step:hover { border-color: var(--accent); color: var(--accent); }
 .copies-cell .step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The footer can carry an error when the records folder goes away. */
+#foot-note { overflow-wrap: anywhere; }

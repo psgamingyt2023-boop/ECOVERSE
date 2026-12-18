@@ -72,6 +72,9 @@ class RecordsFile {
     this.file = filePath;
     this.lockFile = filePath + '.lock';
     this.backup = filePath + '.backup';
+    // What this PC last saw. If the file disappears while we have records in
+    // hand, the folder has gone away, not the library.
+    this.lastGood = null;
   }
 
   async _readFile(file) {
@@ -86,7 +89,9 @@ class RecordsFile {
   async read() {
     let mainError = null;
     try {
-      return await this._readFile(this.file);
+      const state = await this._readFile(this.file);
+      this.lastGood = state;
+      return state;
     } catch (err) {
       mainError = err;
       if (networkTrouble(err) && err.code !== 'ENOENT') {
@@ -97,10 +102,18 @@ class RecordsFile {
 
     try {
       const recovered = await this._readFile(this.backup);
+      this.lastGood = recovered;
       try { await this.write(recovered); } catch (e) { /* the copy is still usable in memory */ }
       return recovered;
     } catch (err) {
-      if (mainError && mainError.code === 'ENOENT') return EMPTY();
+      if (mainError && mainError.code === 'ENOENT') {
+        const known = this.lastGood;
+        if (known && (known.books.length || known.issues.length)) {
+          throw fail('The records file has gone from ' + path.dirname(this.file) + '. If the folder is on a ' +
+            'network drive or a USB drive, check that it is connected. Nothing has been changed.');
+        }
+        return EMPTY();
+      }
       throw fail('The records file could not be read and the backup beside it could not be read either. ' +
         'It is at ' + this.file + '. Restore it from a copy, or check the folder is reachable.');
     }
@@ -192,6 +205,7 @@ class RecordsFile {
       const state = await this.read();
       const result = apply(state, op);
       await this.write(state);
+      this.lastGood = state;
       return { state, result };
     } finally {
       await this._release();
