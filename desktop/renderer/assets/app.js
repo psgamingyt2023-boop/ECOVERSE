@@ -100,10 +100,49 @@
       author.dataset.label = 'Author';
       author.textContent = book.author;
 
+      // The copies count is the one number a library changes after a book is
+      // saved, when another copy arrives or one is written off.
       var copies = document.createElement('td');
-      copies.className = 'num';
+      copies.className = 'num copies-cell';
       copies.dataset.label = 'Copies';
-      copies.textContent = book.copies;
+
+      var fewer = document.createElement('button');
+      fewer.type = 'button';
+      fewer.className = 'step';
+      fewer.textContent = '\u2212';
+      fewer.title = 'One copy fewer';
+      fewer.setAttribute('aria-label', 'One copy fewer of ' + book.title);
+      fewer.addEventListener('click', function () {
+        store.removeCopy(book.id).then(function () {
+          message($('book-msg'), book.title + ' now has ' + (book.copies - 1) + ' copies.', true);
+          return refreshBooks();
+        }).catch(function (err) {
+          message($('book-msg'), errorText(err));
+        });
+      });
+
+      var count = document.createElement('span');
+      count.className = 'copies-n';
+      count.textContent = book.copies;
+
+      var more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'step';
+      more.textContent = '+';
+      more.title = 'One copy more';
+      more.setAttribute('aria-label', 'One copy more of ' + book.title);
+      more.addEventListener('click', function () {
+        store.addCopies(book.id, 1).then(function () {
+          message($('book-msg'), book.title + ' now has ' + (book.copies + 1) + ' copies.', true);
+          return refreshBooks();
+        }).catch(function (err) {
+          message($('book-msg'), errorText(err));
+        });
+      });
+
+      copies.appendChild(fewer);
+      copies.appendChild(count);
+      copies.appendChild(more);
 
       var available = document.createElement('td');
       available.className = 'num';
@@ -698,7 +737,17 @@
         choose.addEventListener('click', function () {
           store.adapter.chooseFolder().then(function (reply) {
             if (!reply || reply.canceled) return;
+            selectTab('books');
             showDataFile();
+            if (reply.outcome === 'adopted') {
+              message($('book-msg'), 'Now using the records already in that folder: ' + reply.books +
+                ' books and ' + reply.issues + ' issue records.', true);
+            } else if (reply.outcome === 'replaced-unreadable') {
+              message($('book-msg'), 'That folder had a records file that could not be read. It was kept aside ' +
+                'as a separate file, and this library was copied into the folder.', true);
+            } else {
+              message($('book-msg'), 'Records moved to that folder. Every PC pointed at it will see them.', true);
+            }
             return Promise.all([refreshBooks(), refreshIssues()]);
           }).catch(function (err) {
             message($('book-msg'), errorText(err));

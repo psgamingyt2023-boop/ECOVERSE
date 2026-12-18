@@ -400,3 +400,24 @@ input[aria-invalid="true"] { border-color: var(--alert); }
   .masthead { padding: 22px 0 18px; }
   .tabs { gap: 20px; }
 }
+
+/* The copies count can be changed one at a time after the book is saved. */
+.copies-cell { white-space: nowrap; }
+.copies-cell .copies-n { display: inline-block; min-width: 18px; text-align: right; }
+.copies-cell .step {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  line-height: 1;
+  padding: 0;
+  margin: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.copies-cell .step:hover { border-color: var(--accent); color: var(--accent); }
+.copies-cell .step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { RecordsFile } = require('./store');
+const { RecordsFile, prepareFolder } = require('./store');
 
 const STAFF_USER = 'BPS';
 const DEFAULT_PASSWORD = 'LIB2026';
@@ -168,21 +168,12 @@ handle('library:chooseFolder', async () => {
   if (result.canceled || !result.filePaths.length) return { canceled: true, dataFile: config.dataFile };
 
   const chosen = path.join(result.filePaths[0], 'library-records.json');
-  if (!fs.existsSync(chosen)) {
-    try {
-      fs.mkdirSync(path.dirname(chosen), { recursive: true });
-      const current = await records.snapshot();
-      if (current && (current.books.length || current.issues.length)) {
-        fs.writeFileSync(chosen, JSON.stringify(current, null, 2), 'utf8');
-      }
-    } catch (err) {
-      throw new Error('That folder cannot be written to: ' + err.message);
-    }
-  }
+  const current = await records.snapshot();
+  const moved = await prepareFolder(chosen, current);
   config.dataFile = chosen;
   saveConfig();
   makeRecords();
-  return { canceled: false, dataFile: chosen };
+  return { canceled: false, dataFile: chosen, outcome: moved.outcome, books: moved.books, issues: moved.issues, setAside: moved.setAside };
 });
 
 /* ---------- app ---------- */

@@ -224,6 +224,8 @@ function apply(state, op) {
     case 'removeBook': return removeBook(state, op);
     case 'issueBook': return issueBook(state, op);
     case 'returnIssue': return returnIssue(state, op);
+    case 'addCopies': return addCopies(state, op);
+    case 'removeCopy': return removeCopy(state, op);
     default: throw fail('Unknown change: ' + String(op.type));
   }
 }
@@ -243,7 +245,7 @@ function addBook(state, op) {
     (b) => clean(b.title).toLowerCase() === title.toLowerCase() &&
            clean(b.author).toLowerCase() === author.toLowerCase()
   );
-  if (same) throw fail('That book is already saved as ' + same.code + '. Add copies to it instead.');
+  if (same) throw fail('That book is already saved as ' + same.code + '. Use + in the Copies column to add copies to it.');
 
   state.seq = (state.seq || 0) + 1;
   const book = {
@@ -256,6 +258,36 @@ function addBook(state, op) {
   };
   state.books.push(book);
   return { id: book.id, code: book.code, title: book.title };
+}
+
+/*
+ * A library buys a second copy of a book it already has, or writes one off.
+ * Adding is refused past the ceiling the form uses; removing is refused while
+ * the copies that are left are still out with students.
+ */
+function addCopies(state, op) {
+  const book = state.books.find((b) => b.id === op.id);
+  if (!book) throw fail('That book is no longer in the list.');
+  const count = Math.floor(Number(op.count == null ? 1 : op.count));
+  if (!isFinite(count) || count < 1) throw fail('Add at least one copy.');
+  if (book.copies + count > 999) throw fail('A book cannot have more than 999 copies.');
+  book.copies += count;
+  return { id: book.id, code: book.code, copies: book.copies, added: count };
+}
+
+function removeCopy(state, op) {
+  const book = state.books.find((b) => b.id === op.id);
+  if (!book) throw fail('That book is no longer in the list.');
+  if (book.copies <= 1) {
+    throw fail('This is the only copy of ' + book.title + '. Remove the book from the list instead.');
+  }
+  const out = activeIssues(state, book.id);
+  if (book.copies - 1 < out) {
+    throw fail('All ' + book.copies + ' copies of ' + book.title + ' are out with students, so a copy cannot be ' +
+      'taken off the count yet.');
+  }
+  book.copies -= 1;
+  return { id: book.id, code: book.code, copies: book.copies, removed: 1 };
 }
 
 function removeBook(state, op) {
@@ -321,4 +353,52 @@ function returnIssue(state, op) {
   return { returned: true };
 }
 
-module.exports = { RecordsFile, apply, todayISO, EMPTY };
+/*
+ * Point the app at another folder.
+ *
+ * Three cases, and each one has to be safe:
+ *  - the folder has no records yet: the records in hand are written there, so
+ *    moving the library to a shared folder does not lose it;
+ *  - the folder already has records: those are adopted, because that is what
+ *    the person chose (a second PC joining the shared folder);
+ *  - the folder has a file that cannot be read: it is kept aside under a dated
+ *    name so nothing is destroyed, and the records in hand are written instead.
+ */
+async function prepareFolder(targetFile, currentState) {
+  const dir = path.dirname(targetFile);
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+  } catch (err) {
+    throw fail('That folder cannot be used: ' + dir + '. ' + (err.message || ''));
+  }
+
+  let existing = null;
+  let unreadable = false;
+  try {
+    existing = normalize(JSON.parse(await fsp.readFile(targetFile, 'utf8')));
+  } catch (err) {
+    if (err.code !== 'ENOENT') unreadable = true;
+  }
+
+  if (existing && (existing.books.length || existing.issues.length)) {
+    return { outcome: 'adopted', books: existing.books.length, issues: existing.issues.length, setAside: null };
+  }
+
+  let setAside = null;
+  if (unreadable) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    setAside = targetFile + '.unreadable-' + stamp;
+    try {
+      await fsp.rename(targetFile, setAside);
+    } catch (err) {
+      throw fail('That folder has a records file that cannot be read, and it could not be moved aside. ' +
+        'Nothing was changed. ' + (err.message || ''));
+    }
+  }
+
+  const store = new RecordsFile(targetFile);
+  await store.write(normalize(currentState));
+  return { outcome: unreadable ? 'replaced-unreadable' : 'copied', books: normalize(currentState).books.length, issues: normalize(currentState).issues.length, setAside };
+}
+
+module.exports = { RecordsFile, apply, todayISO, EMPTY, prepareFolder };

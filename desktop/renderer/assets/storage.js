@@ -65,6 +65,13 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1, 2) + '-' + pad(d.getDate(), 2);
   }
 
+  function findBook(state, id) {
+    for (var i = 0; i < state.books.length; i++) {
+      if (state.books[i].id === id) return state.books[i];
+    }
+    throw fail('That book is no longer in the list.');
+  }
+
   function clean(value) {
     return String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
   }
@@ -475,6 +482,36 @@
             addedAt: book.addedAt
           };
         });
+    });
+  };
+
+  // Another copy arrives, or one is written off. Same rules in both modes.
+  LibraryStore.prototype.addCopies = function (id, count) {
+    var n = Math.floor(Number(count == null ? 1 : count));
+    if (this.isDesktop) return this._desktopMutate({ type: 'addCopies', id: id, count: n });
+    return this._mutate(function (state) {
+      var book = findBook(state, id);
+      if (!isFinite(n) || n < 1) throw fail('Add at least one copy.');
+      if (book.copies + n > 999) throw fail('A book cannot have more than 999 copies.');
+      book.copies += n;
+      return { id: book.id, copies: book.copies };
+    });
+  };
+
+  LibraryStore.prototype.removeCopy = function (id) {
+    if (this.isDesktop) return this._desktopMutate({ type: 'removeCopy', id: id });
+    var self = this;
+    return this._mutate(function (state) {
+      var book = findBook(state, id);
+      if (book.copies <= 1) {
+        throw fail('This is the only copy of ' + book.title + '. Remove the book from the list instead.');
+      }
+      if (book.copies - 1 < self.activeIssueCount(state, id)) {
+        throw fail('All ' + book.copies + ' copies of ' + book.title + ' are out with students, so a copy cannot be ' +
+          'taken off the count yet.');
+      }
+      book.copies -= 1;
+      return { id: book.id, copies: book.copies };
     });
   };
 
