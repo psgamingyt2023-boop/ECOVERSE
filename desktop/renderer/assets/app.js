@@ -763,9 +763,12 @@
       // The records file may be on a shared folder, so another PC can change it
       // while this window is open. Re-read it every few seconds so both PCs
       // show the same library without anyone pressing anything.
+      // Both tables are re-read even while a book is picked: the list of
+      // matches only redraws when someone types, so the form is not disturbed,
+      // and a stale "available" count is how a librarian ends up promising a
+      // book that another PC has just issued.
       global.setInterval(function () {
         if (document.visibilityState !== 'visible') return;
-        if (state.selectedBook) return;   // do not yank the picker from under a half-filled form
         refreshBooks();
         refreshIssues();
       }, 5000);
