@@ -150,20 +150,30 @@ class RecordsFile {
     }
   }
 
-  /* One writer at a time, across processes and across PCs when the file is on
-   * a shared folder. A lock left behind by a PC that died is taken over once it
-   * is clearly stale. */
+  /*
+   * One writer at a time, across processes and across PCs when the file is on
+   * a shared folder.
+   *
+   * The lock file holds a token, not a process number: two PCs can easily have
+   * a process with the same number. After taking the lock the holder reads it
+   * back, because a PC whose clock is ahead can decide the lock is stale and
+   * take it over while the first one is still writing. Whoever sees someone
+   * else's token in there has lost the lock and starts again, so two PCs cannot
+   * both think they are writing.
+   */
   async _acquire() {
     const started = Date.now();
+    const token = crypto.randomUUID();
     for (;;) {
+      let tookIt = false;
       try {
         const handle = await fsp.open(this.lockFile, 'wx');
         try {
-          await handle.writeFile(String(process.pid), 'utf8');
+          await handle.writeFile(token, 'utf8');
         } finally {
           await handle.close();
         }
-        return;
+        tookIt = true;
       } catch (err) {
         if (err.code !== 'EEXIST') {
           if (networkTrouble(err)) {
@@ -184,12 +194,28 @@ class RecordsFile {
           throw fail('The records are being changed on another PC right now. Try again in a moment.');
         }
         await wait(40);
+        continue;
+      }
+
+      if (tookIt) {
+        let mine = '';
+        try { mine = await fsp.readFile(this.lockFile, 'utf8'); } catch (e) { mine = ''; }
+        if (mine === token) return token;
+        // Someone took it over while we were writing our token. Start again.
+        if (Date.now() - started > LOCK_TIMEOUT_MS) {
+          throw fail('The records are being changed on another PC right now. Try again in a moment.');
+        }
+        await wait(40);
       }
     }
   }
 
-  async _release() {
-    try { await fsp.unlink(this.lockFile); } catch (e) { /* already gone */ }
+  /* Only ever remove our own lock: another PC may have taken it over. */
+  async _release(token) {
+    try {
+      const mine = await fsp.readFile(this.lockFile, 'utf8');
+      if (mine === token) await fsp.unlink(this.lockFile);
+    } catch (e) { /* already gone */ }
   }
 
   async mutate(op) {
@@ -200,7 +226,7 @@ class RecordsFile {
       throw fail('The records folder could not be created: ' + path.dirname(this.file) + '. ' + err.message);
     }
 
-    await this._acquire();
+    const token = await this._acquire();
     try {
       const state = await this.read();
       const result = apply(state, op);
@@ -208,7 +234,7 @@ class RecordsFile {
       this.lastGood = state;
       return { state, result };
     } finally {
-      await this._release();
+      await this._release(token);
     }
   }
 
