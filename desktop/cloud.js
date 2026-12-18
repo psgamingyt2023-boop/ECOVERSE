@@ -47,6 +47,20 @@ create table if not exists issues (
 );
 
 create index if not exists issues_open_by_book on issues (book_id) where returned_on is null;
+
+-- Supabase hands the public "anon" and "authenticated" roles access to new
+-- tables by default. The school's publishable key is in the web page source, so
+-- leaving that open would let anyone read or write the library. The app signs in
+-- to the database as its owner, which is unaffected; everyone else is shut out.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    execute 'alter table books enable row level security';
+    execute 'alter table issues enable row level security';
+    execute 'revoke all on table books, issues from anon, authenticated';
+    execute 'revoke all on sequence book_code_seq from anon, authenticated';
+  end if;
+end $$;
 `;
 
 function fail(message) {
