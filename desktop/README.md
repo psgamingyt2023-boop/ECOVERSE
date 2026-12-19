@@ -6,17 +6,27 @@ what is out and overdue, and let students browse the catalogue themselves.
 
 ## Install
 
-Run `BanasthaliLibraryRecords-Setup-1.4.0.exe`. It installs for the current
-Windows user, adds a **Library Records** shortcut to the desktop and the Start
-menu, and opens the app when it finishes. Installing over an older version keeps
-the records file exactly as it is.
+Run `BanasthaliLibraryRecords-Setup-1.4.1.exe`. It is an ordinary Windows
+installer:
+
+- it asks where to install (the default is `%LOCALAPPDATA%\Banasthali Library
+  Records`), copies the program there, and offers to open it at the end;
+- it puts a **Library Records** shortcut on the desktop and in the Start menu;
+- it appears in **Settings > Apps** as *Banasthali Library Records*, with its
+  version number and a working **Uninstall**;
+- it needs no administrator password, because everything it writes belongs to
+  the user who runs it;
+- running a newer installer installs over the old copy and keeps the records
+  file and the saved settings exactly as they are.
 
 The app is not code-signed, so Windows may show "Windows protected your PC" the
 first time. Choose **More info → Run anyway**. That warning appears because the
 publisher certificate costs money, not because anything is wrong with the file.
 
 To remove it, uninstall **Banasthali Library Records** from Windows Settings →
-Apps. The records file is not deleted by the uninstaller.
+Apps. The uninstaller removes the program, the shortcuts and its Settings entry,
+and asks before deleting the records: answer No to keep the library for a later
+install.
 
 ## Sign in
 
@@ -119,6 +129,10 @@ A lock left behind by a PC that crashed is taken over after twenty seconds.
   projection the student catalogue is built from.
 - `preload.js` — the only bridge; the window has no Node and no file access.
 - `renderer/` — the screens. Same HTML/CSS/JS as the web version.
+- `installer/installer.nsi` — the Windows installer: where it installs, the
+  shortcuts, the Settings > Apps entry and the uninstaller.
+- `installer/app.ico`, `installer/README.txt` — the icon on the shortcuts, and
+  the note that lands in the install folder.
 - `test/store.test.js` — the rules, tested directly with invented records:
   `npm test`.
 
@@ -126,9 +140,12 @@ Build the installer on Linux or Windows with:
 
 ```sh
 npm install
-npx electron-builder --win dir      # packages dist/win-unpacked
+npm run build:win      # or: sh installer/build-installer.sh
 ```
 
-This machine has no Wine, so the shipped installer is built as a self-extracting
-archive around that packaged app (7-Zip's `7zS.sfx` plus the packaged folder),
-which installs to `%LOCALAPPDATA%\Banasthali Library Records`.
+That runs `electron-builder --win dir` to package the app, trims the language
+files the app does not use, then compiles `installer/installer.nsi` with NSIS's
+own Linux compiler (the copy electron-builder downloads to
+`~/.cache/electron-builder/nsis/`). No Wine and no Windows machine is involved,
+and the installer it produces is a normal NSIS setup with an uninstaller, not an
+archive that unpacks itself.
