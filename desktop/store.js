@@ -24,7 +24,10 @@ const crypto = require('crypto');
 const EMPTY = () => ({ version: 1, books: [], issues: [], seq: 0 });
 const LOCK_TIMEOUT_MS = 6000;
 const LOCK_STALE_MS = 20000;
-const LIMITS = { title: 200, author: 120, studentName: 120, studentClass: 20, studentSection: 10 };
+const LIMITS = { title: 200, author: 120, studentName: 120, studentClass: 20, studentSection: 10,
+  category: 40, shelf: 40, supplier: 120 };
+// A book that cost more than this is a typo, not a purchase.
+const MAX_COST = 1000000;
 
 function fail(message) {
   const err = new Error(message);
@@ -261,6 +264,7 @@ function apply(state, op) {
 
   switch (op.type) {
     case 'addBook': return addBook(state, op);
+    case 'updateBook': return updateBook(state, op);
     case 'removeBook': return removeBook(state, op);
     case 'issueBook': return issueBook(state, op);
     case 'returnIssue': return returnIssue(state, op);
@@ -281,6 +285,8 @@ function addBook(state, op) {
   if (copies < 1) throw fail('Copies must be 1 or more.');
   if (copies > 999) throw fail('Copies cannot be more than 999.');
 
+  const details = readDetails(op);
+
   const same = state.books.find(
     (b) => clean(b.title).toLowerCase() === title.toLowerCase() &&
            clean(b.author).toLowerCase() === author.toLowerCase()
@@ -293,10 +299,77 @@ function addBook(state, op) {
     code: 'BK-' + pad(state.seq, 4),
     title,
     author,
+    category: details.category,
+    shelf: details.shelf,
+    cost: details.cost,
+    supplier: details.supplier,
     copies,
     addedAt: new Date().toISOString()
   };
   state.books.push(book);
+  return { id: book.id, code: book.code, title: book.title };
+}
+
+/*
+ * Everything the school wants to know about a copy it owns: what kind of book
+ * it is, exactly where it sits on the shelf, what it cost and who it was bought
+ * from. The type and the shelf are required, because a book with no shelf
+ * number cannot be found and a book with no type cannot be browsed.
+ */
+function readDetails(op) {
+  const category = within(op.category, 'category', 'The type');
+  const shelf = within(op.shelf, 'shelf', 'The shelf number');
+  const supplier = within(op.supplier, 'supplier', 'Where it was bought');
+  const cost = readCost(op.cost);
+
+  if (!category) throw fail('Choose the type of book.');
+  if (!shelf) throw fail('Enter the shelf number where the book is kept.');
+  return { category, shelf, cost, supplier };
+}
+
+/* Rupees, typed as digits. Blank is allowed: the school may not know what an
+ * old book cost, and a made-up zero would be a lie in the record. */
+function readCost(value) {
+  const text = clean(value).replace(/[\u20b9,\s]/g, '');
+  if (!text) return null;
+  const amount = Number(text);
+  if (!isFinite(amount)) throw fail('Enter the cost as a number, for example 250.');
+  if (amount < 0) throw fail('The cost cannot be less than zero.');
+  if (amount > MAX_COST) throw fail('That cost looks too high. Check the amount.');
+  return Math.round(amount * 100) / 100;
+}
+
+/*
+ * A shelf number written wrong, a price found on the bill, a book typed as a
+ * story when it is study material: all fixable after the book is saved. The
+ * copy count is not changed here, because it has its own + and - buttons and
+ * its own rules about copies that are out.
+ */
+function updateBook(state, op) {
+  const book = state.books.find((b) => b.id === op.id);
+  if (!book) throw fail('That book is no longer in the list.');
+
+  const title = within(op.title, 'title', 'The title');
+  const author = within(op.author, 'author', 'The author');
+  if (!title) throw fail('Enter the book title.');
+  if (!author) throw fail('Enter the author.');
+
+  const details = readDetails(op);
+
+  const same = state.books.find(
+    (b) => b.id !== book.id &&
+           clean(b.title).toLowerCase() === title.toLowerCase() &&
+           clean(b.author).toLowerCase() === author.toLowerCase()
+  );
+  if (same) throw fail('That book is already saved as ' + same.code + '.');
+
+  book.title = title;
+  book.author = author;
+  book.category = details.category;
+  book.shelf = details.shelf;
+  book.cost = details.cost;
+  book.supplier = details.supplier;
+  book.updatedAt = new Date().toISOString();
   return { id: book.id, code: book.code, title: book.title };
 }
 
@@ -441,4 +514,45 @@ async function prepareFolder(targetFile, currentState) {
   return { outcome: unreadable ? 'replaced-unreadable' : 'copied', books: normalize(currentState).books.length, issues: normalize(currentState).issues.length, setAside };
 }
 
-module.exports = { RecordsFile, apply, todayISO, EMPTY, prepareFolder };
+/*
+ * What a student is allowed to see, and nothing else.
+ *
+ * This is built in the main process from the records file, so the window a
+ * student is looking at never receives the price the school paid, who it was
+ * bought from, or any handle it could use to change a record. There is no
+ * write path from here at all.
+ */
+function catalogue(state) {
+  const today = todayISO();
+  const books = state.books.slice().sort((a, b) => {
+    const byTitle = clean(a.title).toLowerCase().localeCompare(clean(b.title).toLowerCase());
+    return byTitle !== 0 ? byTitle : String(a.code).localeCompare(String(b.code));
+  });
+  return {
+    today,
+    books: books.map((book) => {
+      const out = state.issues
+        .filter((i) => i.bookId === book.id && !i.returnedAt)
+        .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0))
+        .map((i) => ({
+          studentName: i.studentName,
+          studentClass: i.studentClass,
+          studentSection: i.studentSection,
+          dueDate: i.dueDate,
+          overdue: i.dueDate < today
+        }));
+      return {
+        code: book.code,
+        title: book.title,
+        author: book.author,
+        category: clean(book.category),
+        shelf: clean(book.shelf),
+        copies: book.copies,
+        available: Math.max(0, book.copies - out.length),
+        out
+      };
+    })
+  };
+}
+
+module.exports = { RecordsFile, apply, todayISO, EMPTY, prepareFolder, catalogue };

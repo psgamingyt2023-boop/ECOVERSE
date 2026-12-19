@@ -4,7 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { RecordsFile, prepareFolder } = require('./store');
+const { RecordsFile, prepareFolder, catalogue } = require('./store');
 
 const STAFF_USER = 'BPS';
 const DEFAULT_PASSWORD = 'LIB2026';
@@ -157,6 +157,17 @@ handle('library:mutate', async (op) => {
 });
 
 handle('library:info', () => settingsSummary());
+
+/*
+ * The student catalogue. Deliberately outside requireUnlocked: a student
+ * standing at the desk can read the library without the staff password, and
+ * what comes back has already had the cost, the supplier and every id stripped
+ * out of it in this process. There is no matching write channel, so the window
+ * showing this has nothing to call that could change a record.
+ */
+handle('catalogue:state', async () => {
+  return catalogue(await records.snapshot());
+});
 
 handle('library:chooseFolder', async () => {
   requireUnlocked();

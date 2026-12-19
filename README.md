@@ -1,5 +1,10 @@
 # Library Records — Banasthali School
 
+> **The app that ships to the school is the Windows program in [`desktop/`](desktop/README.md).**
+> It holds the shared-folder records, the book details (type, shelf, cost,
+> supplier) and the read-only student catalogue. The browser copy described
+> below is the earlier version of the same screens, kept for reference.
+
 A small web app for the school library: add books, issue them to students, and
 see what is out and what is overdue. Plain HTML, CSS and JavaScript, no build
 step.

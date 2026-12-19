@@ -12,6 +12,9 @@
 
 * { box-sizing: border-box; }
 
+/* A hidden field must stay hidden, even where a class gives it a display. */
+[hidden] { display: none !important; }
+
 html { -webkit-text-size-adjust: 100%; }
 
 body {
@@ -154,6 +157,7 @@ label {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="number"],
 input[type="date"] {
   font: inherit;
@@ -360,7 +364,7 @@ input[aria-invalid="true"] { border-color: var(--alert); }
 .foot .btn-link { font-size: 12px; }
 .foot-actions { display: inline-flex; gap: 16px; align-items: baseline; }
 
-@media (max-width: 700px) {
+@media (max-width: 820px) {
   .form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #book-form .field-action { grid-column: span 2; }
 
@@ -403,6 +407,8 @@ input[aria-invalid="true"] { border-color: var(--alert); }
 
 /* The copies count can be changed one at a time after the book is saved. */
 .copies-cell { white-space: nowrap; }
+.cell-stack { display: block; }
+.copies-steps { display: inline-flex; align-items: center; white-space: nowrap; }
 .copies-cell .copies-n { display: inline-block; min-width: 18px; text-align: right; }
 .copies-cell .step {
   appearance: none;
@@ -424,3 +430,149 @@ input[aria-invalid="true"] { border-color: var(--alert); }
 
 /* The footer can carry an error when the records folder goes away. */
 #foot-note { overflow-wrap: anywhere; }
+
+/* ---------- the details a book carries ---------- */
+
+select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 9px 8px;
+  width: 100%;
+  min-height: 40px;
+}
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+#book-form .field-action.book-actions {
+  grid-column: span 2;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 14px;
+}
+#book-form .field-action.book-actions .btn { width: auto; padding-left: 22px; padding-right: 22px; }
+
+.gate-alt {
+  margin-top: 4px;
+  font-size: 13px;
+  text-align: center;
+  align-self: center;
+}
+
+.table .byline {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin-top: 2px;
+}
+.table .not-set { color: var(--line-strong); font-size: 13px; }
+.table .shelf-cell { font-variant-numeric: tabular-nums; }
+.table tr.is-editing td { background: var(--wash); }
+.btn-link.danger:hover { color: var(--alert); }
+.table td.cell-action { white-space: nowrap; }
+.table td.cell-action .btn-link + .btn-link { margin-left: 12px; }
+
+.tag.type { border-color: var(--line-strong); }
+.tag.type.study { border-color: #b9c9bf; color: var(--accent); font-weight: 600; }
+
+/* The books table carries every detail of a copy, so it runs a little tighter. */
+.books-table { font-size: 13px; }
+.books-table th { font-size: 11px; }
+.books-table th, .books-table td { padding-right: 10px; }
+.books-table th.num, .books-table td.num { padding-right: 10px; }
+.books-table .supplier-cell { max-width: 150px; }
+
+/* ---------- the student catalogue ---------- */
+
+.catalogue[hidden] { display: none; }
+body.browsing > :not(.catalogue) { display: none !important; }
+
+.cat-main { padding-bottom: 40px; }
+.cat-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 24px 0 14px;
+}
+.cat-search-field { flex: 1 1 320px; max-width: 460px; }
+.cat-toolbar .summary { padding-bottom: 12px; }
+.cat-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 4px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.cat-toggle input { width: 16px; height: 16px; min-height: 0; margin: 0; }
+
+.cat-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.cat-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 14px 16px 15px;
+  background: var(--paper);
+  min-width: 0;
+}
+.cat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cat-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.cat-by {
+  margin: 2px 0 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.cat-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.cat-shelf { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cat-code { font-variant-numeric: tabular-nums; }
+.cat-avail { color: var(--accent); }
+.cat-avail.none { color: var(--alert); }
+.cat-out {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.cat-out li { padding: 2px 0; overflow-wrap: anywhere; }
+.cat-out .tag { margin-left: 2px; }
+
+@media (max-width: 820px) {
+  .cat-list { grid-template-columns: minmax(0, 1fr); }
+}

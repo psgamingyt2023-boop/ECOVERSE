@@ -15,8 +15,22 @@
     options: [],
     activeOption: -1,
     filter: 'all',
-    searchToken: 0
+    searchToken: 0,
+    typeFilter: 'all',    // Books tab, by type
+    editingId: null,      // the book being edited, if any
+    cat: {                // the read-only student catalogue
+      books: [],
+      term: '',
+      type: 'all',
+      availableOnly: false,
+      returnTo: 'gate',
+      timer: null
+    }
   };
+
+  // The types offered in the form. A school can still type its own; these are
+  // the ones the owner named, in the order he is likely to want them.
+  var TYPES = ['Story', 'Horror', 'Funny', 'Study material', 'Reference', 'Magazine'];
 
   function $(id) { return document.getElementById(id); }
 
@@ -42,11 +56,25 @@
     return Number(parts[2]) + ' ' + months[Number(parts[1]) - 1] + ' ' + parts[0];
   }
 
+  function formatMoney(amount) {
+    if (typeof amount !== 'number' || !isFinite(amount)) return '';
+    var whole = Math.round(amount * 100) / 100;
+    var text = whole.toLocaleString('en-IN', {
+      minimumFractionDigits: whole % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2
+    });
+    return '\u20b9' + text;
+  }
+
   function daysBetween(fromISO, toISO) {
     var a = fromISO.split('-'), b = toISO.split('-');
     var d1 = Date.UTC(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
     var d2 = Date.UTC(Number(b[0]), Number(b[1]) - 1, Number(b[2]));
     return Math.round((d2 - d1) / 86400000);
+  }
+
+  function textOf(value) {
+    return value == null ? '' : String(value);
   }
 
   /* ---------- tabs ---------- */
@@ -68,8 +96,126 @@
 
   /* ---------- books ---------- */
 
+  /*
+   * With a few hundred issues on a busy desk the window re-reads the records
+   * every few seconds. Rebuilding the table when nothing has changed would
+   * flicker, drop the scroll position and steal clicks, so each table keeps a
+   * fingerprint of what it last drew and redraws only when that changes.
+   */
+  var lastDrawn = { books: '', issues: '', catalogue: '' };
+
+  function fingerprint(value) {
+    var text = JSON.stringify(value);
+    var hash = 5381;
+    for (var i = 0; i < text.length; i++) {
+      hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+    }
+    return text.length + ':' + hash;
+  }
+
+  function pageScroll() {
+    var root = document.scrollingElement || document.documentElement;
+    return root ? root.scrollTop : 0;
+  }
+
+  function setPageScroll(top) {
+    var root = document.scrollingElement || document.documentElement;
+    if (root && top) root.scrollTop = top;
+  }
+
+  function scrollBox(body) {
+    var node = body.parentNode;
+    while (node && node.nodeType === 1) {
+      if (node.classList && node.classList.contains('table-scroll')) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function typeOrder(type) {
+    var index = TYPES.indexOf(type);
+    return index === -1 ? TYPES.length : index;
+  }
+
+  // Every type the school actually has, in a stable order, so the filter row
+  // only ever offers types that exist.
+  function typesInBooks() {
+    var seen = {};
+    var list = [];
+    state.books.forEach(function (book) {
+      var type = textOf(book.category);
+      if (!type || seen[type]) return;
+      seen[type] = true;
+      list.push(type);
+    });
+    list.sort(function (a, b) {
+      var byOrder = typeOrder(a) - typeOrder(b);
+      return byOrder !== 0 ? byOrder : a.localeCompare(b);
+    });
+    return list;
+  }
+
+  function renderBookTypeFilters() {
+    var box = $('book-type-filters');
+    var types = typesInBooks();
+    var mark = fingerprint(types) + '|' + state.typeFilter;
+    if (box.dataset.drawn === mark) return;
+    box.dataset.drawn = mark;
+    box.innerHTML = '';
+
+    if (types.length < 2) return;   // one type is not worth a filter row
+
+    var all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'chip';
+    all.textContent = 'All types';
+    all.setAttribute('data-type', 'all');
+    all.setAttribute('aria-pressed', state.typeFilter === 'all' ? 'true' : 'false');
+    all.addEventListener('click', function () { setTypeFilter('all'); });
+    box.appendChild(all);
+
+    types.forEach(function (type) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = type;
+      chip.setAttribute('data-type', type);
+      chip.setAttribute('aria-pressed', state.typeFilter === type ? 'true' : 'false');
+      chip.addEventListener('click', function () { setTypeFilter(type); });
+      box.appendChild(chip);
+    });
+  }
+
+  function setTypeFilter(type) {
+    state.typeFilter = type;
+    var chips = $('book-type-filters').querySelectorAll('.chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].setAttribute('aria-pressed', chips[i].getAttribute('data-type') === type ? 'true' : 'false');
+    }
+    renderBooks();
+  }
+
+  function booksOnFilter() {
+    if (state.typeFilter === 'all') return state.books;
+    return state.books.filter(function (b) { return textOf(b.category) === state.typeFilter; });
+  }
+
+  function cell(label, className) {
+    var td = document.createElement('td');
+    if (label) td.dataset.label = label;
+    if (className) td.className = className;
+    return td;
+  }
+
+  function notSet() {
+    var span = document.createElement('span');
+    span.className = 'not-set';
+    span.textContent = 'Not set';
+    return span;
+  }
+
   function renderBooks() {
-    var mark = fingerprint(state.books);
+    var mark = fingerprint({ books: state.books, filter: state.typeFilter, editing: state.editingId });
     if (mark === lastDrawn.books) return;
     lastDrawn.books = mark;
 
@@ -78,33 +224,68 @@
     var scroll = box ? box.scrollTop : 0;
     var pageTop = pageScroll();
     body.innerHTML = '';
-    var books = state.books;
-    $('books-count').textContent = books.length ? '(' + books.length + ')' : '';
-    show($('books-empty'), books.length === 0);
 
-    books.forEach(function (book) {
+    $('books-count').textContent = state.books.length ? '(' + state.books.length + ')' : '';
+    show($('books-empty'), state.books.length === 0);
+    renderBookTypeFilters();
+
+    var rows = booksOnFilter();
+    var onShelf = state.books.reduce(function (n, b) { return n + b.available; }, 0);
+    var missing = state.books.filter(function (b) { return !textOf(b.shelf) || !textOf(b.category); }).length;
+    var summary = rows.length === state.books.length
+      ? state.books.length + (state.books.length === 1 ? ' title' : ' titles') + ' \u00b7 ' + onShelf + ' on the shelf'
+      : 'Showing ' + rows.length + ' of ' + state.books.length + ' titles';
+    if (missing) summary += ' \u00b7 ' + missing + ' still need details';
+    $('books-summary').textContent = summary;
+
+    rows.forEach(function (book) {
       var tr = document.createElement('tr');
+      if (book.id === state.editingId) tr.className = 'is-editing';
 
-      var code = document.createElement('td');
-      code.className = 'code';
-      code.dataset.label = 'Book ID';
+      var code = cell('Book ID', 'code');
       code.textContent = book.code;
 
-      var title = document.createElement('td');
-      title.className = 'title';
-      title.dataset.label = 'Title';
-      title.textContent = book.title;
+      // Title and author live in one block so a narrow window keeps them
+      // stacked instead of pushing the author to the far side of the row.
+      var title = cell('Title');
+      var titleStack = document.createElement('span');
+      titleStack.className = 'cell-stack';
+      var titleSpan = document.createElement('span');
+      titleSpan.className = 'title';
+      titleSpan.textContent = book.title;
+      var byline = document.createElement('span');
+      byline.className = 'byline';
+      byline.textContent = book.author;
+      titleStack.appendChild(titleSpan);
+      titleStack.appendChild(byline);
+      title.appendChild(titleStack);
 
-      var author = document.createElement('td');
-      author.className = 'muted';
-      author.dataset.label = 'Author';
-      author.textContent = book.author;
+      var type = cell('Type', 'nowrap');
+      if (textOf(book.category)) {
+        var typeTag = document.createElement('span');
+        typeTag.className = 'tag type' + (book.category === 'Study material' ? ' study' : '');
+        typeTag.textContent = book.category;
+        type.appendChild(typeTag);
+      } else {
+        type.appendChild(notSet());
+      }
+
+      var shelf = cell('Shelf', 'nowrap shelf-cell');
+      if (textOf(book.shelf)) {
+        shelf.textContent = book.shelf;
+      } else {
+        shelf.appendChild(notSet());
+      }
+
+      var cost = cell('Cost', 'num nowrap');
+      cost.textContent = formatMoney(book.cost) || '\u2014';
+
+      var supplier = cell('Bought from', 'muted supplier-cell');
+      supplier.textContent = textOf(book.supplier) || '\u2014';
 
       // The copies count is the one number a library changes after a book is
       // saved, when another copy arrives or one is written off.
-      var copies = document.createElement('td');
-      copies.className = 'num copies-cell';
-      copies.dataset.label = 'Copies';
+      var copies = cell('Copies', 'num copies-cell');
 
       var fewer = document.createElement('button');
       fewer.type = 'button';
@@ -140,20 +321,29 @@
         });
       });
 
-      copies.appendChild(fewer);
-      copies.appendChild(count);
-      copies.appendChild(more);
+      // The three parts of the stepper travel together in a narrow window.
+      var steps = document.createElement('span');
+      steps.className = 'copies-steps';
+      steps.appendChild(fewer);
+      steps.appendChild(count);
+      steps.appendChild(more);
+      copies.appendChild(steps);
 
-      var available = document.createElement('td');
-      available.className = 'num';
-      available.dataset.label = 'Available';
+      var available = cell('Available', 'num');
       available.textContent = book.available;
 
-      var actions = document.createElement('td');
-      actions.className = 'cell-action';
+      var actions = cell('', 'cell-action');
+
+      var edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'btn-link';
+      edit.textContent = 'Edit';
+      edit.addEventListener('click', function () { beginEdit(book); });
+      actions.appendChild(edit);
+
       var remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'btn-link';
+      remove.className = 'btn-link danger';
       remove.textContent = 'Remove';
       if (book.onLoan > 0) {
         remove.disabled = true;
@@ -162,6 +352,7 @@
       remove.addEventListener('click', function () {
         if (!global.confirm('Remove ' + book.title + ' (' + book.code + ') from the book list?')) return;
         store.removeBook(book.id).then(function () {
+          if (state.editingId === book.id) resetBookForm();
           message($('book-msg'), book.title + ' removed.', true);
           return refreshBooks();
         }).catch(function (err) {
@@ -172,7 +363,10 @@
 
       tr.appendChild(code);
       tr.appendChild(title);
-      tr.appendChild(author);
+      tr.appendChild(type);
+      tr.appendChild(shelf);
+      tr.appendChild(cost);
+      tr.appendChild(supplier);
       tr.appendChild(copies);
       tr.appendChild(available);
       tr.appendChild(actions);
@@ -182,45 +376,12 @@
     setPageScroll(pageTop);
   }
 
-  /*
-   * With a few hundred issues on a busy desk the window re-reads the records
-   * every few seconds. Rebuilding the table when nothing has changed would
-   * flicker, drop the scroll position and steal clicks, so each table keeps a
-   * fingerprint of what it last drew and redraws only when that changes.
-   */
-  var lastDrawn = { books: '', issues: '' };
-
-  function fingerprint(value) {
-    var text = JSON.stringify(value);
-    var hash = 5381;
-    for (var i = 0; i < text.length; i++) {
-      hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
-    }
-    return text.length + ':' + hash;
-  }
-
-  function pageScroll() {
-    var root = document.scrollingElement || document.documentElement;
-    return root ? root.scrollTop : 0;
-  }
-
-  function setPageScroll(top) {
-    var root = document.scrollingElement || document.documentElement;
-    if (root && top) root.scrollTop = top;
-  }
-
-  function scrollBox(body) {
-    var node = body.parentNode;
-    while (node && node.nodeType === 1) {
-      if (node.classList && node.classList.contains('table-scroll')) return node;
-      node = node.parentNode;
-    }
-    return null;
-  }
-
   function refreshBooks() {
     return store.listBooks().then(function (books) {
       state.books = books;
+      if (state.editingId && !books.some(function (b) { return b.id === state.editingId; })) {
+        resetBookForm();
+      }
       renderBooks();
       if (state.selectedBook) {
         // Keep the chosen book in step with its copy count.
@@ -234,22 +395,88 @@
     });
   }
 
+  /* ---------- add and edit a book ---------- */
+
+  function formValue(id) { return $(id).value; }
+
+  function readBookForm() {
+    var picked = formValue('book-type');
+    var category = picked === 'Other' ? formValue('book-type-other') : picked;
+    return {
+      title: formValue('book-title'),
+      author: formValue('book-author'),
+      category: category,
+      shelf: formValue('book-shelf'),
+      cost: formValue('book-cost'),
+      supplier: formValue('book-supplier'),
+      copies: formValue('book-copies')
+    };
+  }
+
+  function resetBookForm() {
+    state.editingId = null;
+    $('books-heading').textContent = 'Add a book';
+    $('book-save').textContent = 'Save book';
+    show($('book-cancel'), false);
+    $('book-title').value = '';
+    $('book-author').value = '';
+    $('book-type').value = '';
+    $('book-type-other').value = '';
+    show($('book-type-other-field'), false);
+    $('book-shelf').value = '';
+    $('book-cost').value = '';
+    $('book-supplier').value = '';
+    $('book-copies').value = '1';
+    renderBooks();
+  }
+
+  function beginEdit(book) {
+    state.editingId = book.id;
+    $('books-heading').textContent = 'Edit book ' + book.code;
+    $('book-save').textContent = 'Save changes';
+    show($('book-cancel'), true);
+    $('book-title').value = book.title;
+    $('book-author').value = book.author;
+    var known = TYPES.indexOf(book.category) > -1;
+    $('book-type').value = book.category ? (known ? book.category : 'Other') : '';
+    $('book-type-other').value = known ? '' : textOf(book.category);
+    show($('book-type-other-field'), $('book-type').value === 'Other');
+    $('book-shelf').value = textOf(book.shelf);
+    $('book-cost').value = typeof book.cost === 'number' ? String(book.cost) : '';
+    $('book-supplier').value = textOf(book.supplier);
+    $('book-copies').value = String(book.copies);
+    message($('book-msg'), '');
+    selectTab('books');
+    renderBooks();
+    var form = $('book-form');
+    if (form.scrollIntoView) form.scrollIntoView({ block: 'start' });
+    $('book-title').focus();
+  }
+
+  function onTypeChange() {
+    var other = $('book-type').value === 'Other';
+    show($('book-type-other-field'), other);
+    if (other) $('book-type-other').focus();
+  }
+
   function onSubmitBook(event) {
     event.preventDefault();
-    var titleEl = $('book-title');
-    var authorEl = $('book-author');
-    var copiesEl = $('book-copies');
+    var input = readBookForm();
+    var editing = state.editingId;
+    var work = editing ? store.updateBook(editing, input) : store.addBook(input);
 
-    store.addBook({
-      title: titleEl.value,
-      author: authorEl.value,
-      copies: copiesEl.value
-    }).then(function (saved) {
-      message($('book-msg'), saved.title + ' saved as ' + saved.code + '.', true);
-      titleEl.value = '';
-      authorEl.value = '';
-      copiesEl.value = '1';
-      titleEl.focus();
+    work.then(function (saved) {
+      message($('book-msg'), editing
+        ? saved.title + ' (' + saved.code + ') updated.'
+        : saved.title + ' saved as ' + saved.code + '.', true);
+      var keepType = $('book-type').value;
+      resetBookForm();
+      if (!editing && keepType && keepType !== 'Other') {
+        // Adding several books of the same kind in a row should not mean
+        // picking the type again every time.
+        $('book-type').value = keepType;
+      }
+      $('book-title').focus();
       return refreshBooks();
     }).catch(function (err) {
       message($('book-msg'), errorText(err));
@@ -265,7 +492,7 @@
   }
 
   function optionLabel(book) {
-    return book.title + ' — ' + book.author;
+    return book.title + ' \u2014 ' + book.author;
   }
 
   function availabilityText(book) {
@@ -317,7 +544,10 @@
         title.textContent = book.title;
         var meta = document.createElement('span');
         meta.className = 'opt-meta';
-        meta.textContent = book.author + ' · ' + book.code;
+        // The shelf number is here so the book can be fetched without leaving
+        // the desk to look it up.
+        meta.textContent = book.author + ' \u00b7 ' + book.code +
+          (book.shelf ? ' \u00b7 Shelf ' + book.shelf : '');
         main.appendChild(title);
         main.appendChild(meta);
 
@@ -502,17 +732,13 @@
     rows.forEach(function (issue) {
       var tr = document.createElement('tr');
 
-      var student = document.createElement('td');
-      student.dataset.label = 'Student';
+      var student = cell('Student');
       student.textContent = issue.studentName;
 
-      var klass = document.createElement('td');
-      klass.className = 'nowrap';
-      klass.dataset.label = 'Class';
-      klass.textContent = issue.studentClass + ' · ' + issue.studentSection;
+      var klass = cell('Class', 'nowrap');
+      klass.textContent = issue.studentClass + ' \u00b7 ' + issue.studentSection;
 
-      var book = document.createElement('td');
-      book.dataset.label = 'Book';
+      var book = cell('Book');
       var titleSpan = document.createElement('span');
       titleSpan.className = 'title';
       titleSpan.textContent = issue.bookTitle;
@@ -522,18 +748,18 @@
       book.appendChild(titleSpan);
       book.appendChild(codeSpan);
 
-      var issued = document.createElement('td');
-      issued.className = 'nowrap muted';
-      issued.dataset.label = 'Issued';
+      // The shelf is on the issue record so the book can be put back without
+      // looking it up again.
+      var shelf = cell('Shelf', 'nowrap shelf-cell');
+      shelf.textContent = textOf(issue.bookShelf) || '\u2014';
+
+      var issued = cell('Issued', 'nowrap muted');
       issued.textContent = formatDate(issue.issueDate);
 
-      var due = document.createElement('td');
-      due.className = 'nowrap';
-      due.dataset.label = 'Deadline';
+      var due = cell('Deadline', 'nowrap');
       due.textContent = formatDate(issue.dueDate);
 
-      var status = document.createElement('td');
-      status.dataset.label = 'Status';
+      var status = cell('Status');
       var tag = document.createElement('span');
       tag.className = 'tag ' + issue.status;
       if (issue.status === 'overdue') {
@@ -546,8 +772,7 @@
       }
       status.appendChild(tag);
 
-      var actions = document.createElement('td');
-      actions.className = 'cell-action';
+      var actions = cell('', 'cell-action');
       if (issue.status !== 'returned') {
         var back = document.createElement('button');
         back.type = 'button';
@@ -566,6 +791,7 @@
       tr.appendChild(student);
       tr.appendChild(klass);
       tr.appendChild(book);
+      tr.appendChild(shelf);
       tr.appendChild(issued);
       tr.appendChild(due);
       tr.appendChild(status);
@@ -584,6 +810,229 @@
     }).catch(function (err) {
       refreshFailed(err);
     });
+  }
+
+  /* ---------- the student catalogue ---------- */
+
+  /*
+   * A catalogue a student can read, with no way to change anything: there is no
+   * form here, no button that saves, and the list itself is built in the main
+   * process from a copy that never carried the price the school paid or the
+   * shop it came from. It opens from the sign-in screen without the staff
+   * password, because the point of it is that a student can look a book up.
+   */
+  function openCatalogue(fromStaff) {
+    state.cat.returnTo = fromStaff ? 'staff' : 'gate';
+    $('cat-back').textContent = fromStaff ? 'Back to records' : 'Staff sign in';
+    $('cat-search').value = '';
+    state.cat.term = '';
+    state.cat.type = 'all';
+    state.cat.availableOnly = false;
+    $('cat-available').checked = false;
+    message($('cat-msg'), '');
+    document.body.classList.remove('locked');
+    document.body.classList.add('browsing');
+    show($('catalogue'), true);
+    $('cat-search').focus();
+    loadCatalogue();
+    if (!state.cat.timer) {
+      state.cat.timer = global.setInterval(function () {
+        if (document.visibilityState !== 'visible') return;
+        if ($('catalogue').hidden) return;
+        loadCatalogue();
+      }, 15000);
+    }
+  }
+
+  function closeCatalogue() {
+    show($('catalogue'), false);
+    document.body.classList.remove('browsing');
+    if (state.cat.timer) {
+      global.clearInterval(state.cat.timer);
+      state.cat.timer = null;
+    }
+    if (state.cat.returnTo === 'staff') {
+      selectTab('books');
+    } else {
+      document.body.classList.add('locked');
+      $('gate').removeAttribute('hidden');
+      $('gate-user').focus();
+    }
+  }
+
+  function loadCatalogue() {
+    return store.catalogue().then(function (data) {
+      state.cat.books = (data && data.books) || [];
+      renderCatalogue();
+    }).catch(function (err) {
+      message($('cat-msg'), errorText(err));
+    });
+  }
+
+  function catalogueTypes() {
+    var seen = {};
+    var list = [];
+    state.cat.books.forEach(function (book) {
+      var type = textOf(book.category);
+      if (!type || seen[type]) return;
+      seen[type] = true;
+      list.push(type);
+    });
+    list.sort(function (a, b) {
+      var byOrder = typeOrder(a) - typeOrder(b);
+      return byOrder !== 0 ? byOrder : a.localeCompare(b);
+    });
+    return list;
+  }
+
+  function renderCatalogueFilters(types) {
+    var box = $('cat-filters');
+    var mark = fingerprint(types) + '|' + state.cat.type;
+    if (box.dataset.drawn === mark) return;
+    box.dataset.drawn = mark;
+    box.innerHTML = '';
+    if (types.length < 2) return;
+
+    var all = document.createElement('button');
+    all.type = 'button';
+    all.className = 'chip';
+    all.textContent = 'All';
+    all.setAttribute('aria-pressed', state.cat.type === 'all' ? 'true' : 'false');
+    all.addEventListener('click', function () {
+      state.cat.type = 'all';
+      renderCatalogue();
+    });
+    box.appendChild(all);
+
+    types.forEach(function (type) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = type;
+      chip.setAttribute('aria-pressed', state.cat.type === type ? 'true' : 'false');
+      chip.addEventListener('click', function () {
+        state.cat.type = type;
+        renderCatalogue();
+      });
+      box.appendChild(chip);
+    });
+  }
+
+  function matchesTerm(book, term) {
+    if (!term) return true;
+    // "shelf" is in the haystack so a student can type "shelf c" and get the
+    // C shelf, which is how someone standing at the shelf would look for it.
+    var hay = [book.title, book.author, 'shelf ' + book.shelf, book.code, book.category]
+      .join(' ').toLowerCase();
+    return hay.indexOf(term) > -1;
+  }
+
+  function renderCatalogue() {
+    var types = catalogueTypes();
+    renderCatalogueFilters(types);
+
+    var term = state.cat.term.trim().toLowerCase();
+    var rows = state.cat.books.filter(function (book) {
+      if (state.cat.type !== 'all' && textOf(book.category) !== state.cat.type) return false;
+      if (state.cat.availableOnly && book.available === 0) return false;
+      return matchesTerm(book, term);
+    });
+
+    var onShelf = state.cat.books.reduce(function (n, b) { return n + b.available; }, 0);
+    $('cat-summary').textContent = rows.length === state.cat.books.length
+      ? state.cat.books.length + (state.cat.books.length === 1 ? ' title' : ' titles') +
+        ' \u00b7 ' + onShelf + ' on the shelf'
+      : 'Showing ' + rows.length + ' of ' + state.cat.books.length + ' titles';
+
+    var mark = fingerprint(rows);
+    if (mark === lastDrawn.catalogue) return;
+    lastDrawn.catalogue = mark;
+
+    var list = $('cat-list');
+    list.innerHTML = '';
+    var empty = $('cat-empty');
+    show(empty, rows.length === 0);
+    empty.textContent = state.cat.books.length === 0
+      ? 'No books have been added to the library yet.'
+      : 'No book matches that.';
+
+    rows.forEach(function (book) {
+      var li = document.createElement('li');
+      li.className = 'cat-card';
+
+      var head = document.createElement('div');
+      head.className = 'cat-head';
+      var title = document.createElement('h3');
+      title.className = 'cat-title';
+      title.textContent = book.title;
+      head.appendChild(title);
+      if (textOf(book.category)) {
+        var typeTag = document.createElement('span');
+        typeTag.className = 'tag type' + (book.category === 'Study material' ? ' study' : '');
+        typeTag.textContent = book.category;
+        head.appendChild(typeTag);
+      }
+
+      var by = document.createElement('p');
+      by.className = 'cat-by';
+      by.textContent = book.author;
+
+      var facts = document.createElement('p');
+      facts.className = 'cat-facts';
+      var shelf = document.createElement('span');
+      shelf.className = 'cat-shelf';
+      shelf.textContent = textOf(book.shelf) ? 'Shelf ' + book.shelf : 'Shelf not noted';
+      facts.appendChild(shelf);
+
+      var code = document.createElement('span');
+      code.className = 'cat-code';
+      code.textContent = book.code;
+      facts.appendChild(code);
+
+      var avail = document.createElement('span');
+      avail.className = 'cat-avail' + (book.available === 0 ? ' none' : '');
+      avail.textContent = book.available === 0
+        ? (book.copies === 1 ? 'The only copy is issued' : 'All ' + book.copies + ' copies are issued')
+        : book.available + ' of ' + book.copies + ' on the shelf';
+      facts.appendChild(avail);
+
+      li.appendChild(head);
+      li.appendChild(by);
+      li.appendChild(facts);
+
+      if (book.out && book.out.length) {
+        var outList = document.createElement('ul');
+        outList.className = 'cat-out';
+        book.out.forEach(function (entry) {
+          var item = document.createElement('li');
+          var who = entry.studentName;
+          var where = [entry.studentClass, entry.studentSection].filter(Boolean).join(' \u00b7 ');
+          item.textContent = 'With ' + who + (where ? ' (' + where + ')' : '') +
+            ' \u00b7 due ' + formatDate(entry.dueDate);
+          if (entry.overdue) {
+            var late = document.createElement('span');
+            late.className = 'tag overdue';
+            late.textContent = 'Overdue';
+            item.appendChild(document.createTextNode(' '));
+            item.appendChild(late);
+          }
+          outList.appendChild(item);
+        });
+        li.appendChild(outList);
+      }
+
+      list.appendChild(li);
+    });
+  }
+
+  function onCatSearch() {
+    state.cat.term = $('cat-search').value;
+    renderCatalogue();
+  }
+
+  function onCatAvailable() {
+    state.cat.availableOnly = $('cat-available').checked;
+    renderCatalogue();
   }
 
   /* ---------- access gate ---------- */
@@ -679,6 +1128,11 @@
   function boot() {
     $('gate-form').addEventListener('submit', onSubmitGate);
     $('sign-out').addEventListener('click', signOut);
+    $('gate-catalogue').addEventListener('click', function () { openCatalogue(false); });
+    $('open-catalogue').addEventListener('click', function () { openCatalogue(true); });
+    $('cat-back').addEventListener('click', closeCatalogue);
+    $('cat-search').addEventListener('input', onCatSearch);
+    $('cat-available').addEventListener('change', onCatAvailable);
     if (gateIsOpen()) {
       unlock();
       start();
@@ -709,6 +1163,12 @@
 
     el.bookForm.addEventListener('submit', onSubmitBook);
     el.issueForm.addEventListener('submit', onSubmitIssue);
+    $('book-type').addEventListener('change', onTypeChange);
+    $('book-cancel').addEventListener('click', function () {
+      resetBookForm();
+      message($('book-msg'), '');
+      $('book-title').focus();
+    });
 
     var search = $('book-search');
     search.addEventListener('input', onSearchInput);
@@ -725,7 +1185,7 @@
       if (!event.target.closest('.book-field')) closeOptions();
     });
 
-    var chips = document.querySelectorAll('.chip');
+    var chips = document.querySelectorAll('.chip[data-filter]');
     for (var c = 0; c < chips.length; c++) {
       chips[c].addEventListener('click', function () {
         state.filter = this.getAttribute('data-filter');

@@ -1,7 +1,7 @@
 {
   "name": "banasthali-library-records",
   "productName": "Banasthali Library Records",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Library records for Banasthali School",
   "main": "main.js",
   "author": "Banasthali School",
@@ -9,7 +9,8 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis"
+    "build:win": "electron-builder --win nsis",
+    "test": "node --test test/store.test.js"
   },
   "devDependencies": {
     "electron": "33.2.1",

@@ -1,13 +1,15 @@
 # Banasthali Library Records — Windows app
 
-The school library's records, as an installed Windows program. Add books, issue
-them to students, and see what is out and overdue.
+The school library's records, as an installed Windows program. Add books with
+everything the school needs to know about a copy, issue them to students, see
+what is out and overdue, and let students browse the catalogue themselves.
 
 ## Install
 
-Run `BanasthaliLibraryRecords-Setup-1.2.0.exe`. It installs for the current
+Run `BanasthaliLibraryRecords-Setup-1.4.0.exe`. It installs for the current
 Windows user, adds a **Library Records** shortcut to the desktop and the Start
-menu, and opens the app when it finishes.
+menu, and opens the app when it finishes. Installing over an older version keeps
+the records file exactly as it is.
 
 The app is not code-signed, so Windows may show "Windows protected your PC" the
 first time. Choose **More info → Run anyway**. That warning appears because the
@@ -23,6 +25,44 @@ Username `BPS`, password `LIB2026`.
 The password is checked by the app itself, not by the window, so a wrong one is
 refused before any record is read. It is stored as a hash, never as text.
 
+Students do not need it: **Students: browse the book catalogue** under the
+sign-in button opens the catalogue without the staff password.
+
+## What a book records
+
+Every book carries:
+
+| Field | Why |
+| --- | --- |
+| Title, Author | What it is and who wrote it |
+| **Type** | Story, Horror, Funny, Study material, Reference, Magazine, or a type you type yourself |
+| **Shelf number** | Exactly where it sits, e.g. `A-3`. Required: a book with no shelf number cannot be found |
+| **Cost to school** | What it cost, in rupees. Can be left blank for an old book whose bill is gone |
+| **Bought from** | The shop or supplier |
+| Copies | How many the library owns; `+` and `-` beside the count as copies arrive or are written off |
+
+The type and the shelf are required when a book is saved. The cost and the shop
+can be filled in later, which is what to do for books already in the list: the
+saved-books line says how many still need details, and **Edit** on the row fixes
+one.
+
+Books can be filtered by type above the list, and study material is a type of its
+own, so the textbooks can be seen apart from the stories in one click.
+
+## The student catalogue
+
+A read-only catalogue of every book the school has: title, author, type, shelf
+number, how many copies are on the shelf, and, when a copy is out, which student
+has it and the date it is due back. It has a search box (title, author, shelf
+number or type) and a filter by type, and a switch for only the books that are on
+the shelf now.
+
+Nothing in it can change a record. There is no form, no button that saves, and
+the list is built by the app's own process from a copy that has the price and the
+supplier stripped out before the screen ever sees it. It opens from the sign-in
+screen without the staff password, and from **Student catalogue** in the footer
+when a member of staff is signed in.
+
 ## Where the records are
 
 One file: `library-records.json`, in `Documents\Banasthali Library` by default.
@@ -32,8 +72,9 @@ The app shows the exact path at the bottom of the window.
 it once: **Change records folder** at the bottom of the window, choose the shared
 folder, done. Moving to an empty folder carries the records across; pointing at a
 folder that already has records uses those, so a second PC joins the library
-instead of overwriting it. Every PC then works on the same records, and each one re-reads the
-file every few seconds so a book added on one PC appears on the others.
+instead of overwriting it. Every PC then works on the same records, and each one
+re-reads the file every few seconds so a book added on one PC appears on the
+others.
 
 Changes are written under a lock, so two PCs saving at the same moment cannot
 overwrite each other. If the folder is on the network and someone opens the file
@@ -53,34 +94,41 @@ A lock left behind by a PC that crashed is taken over after twenty seconds.
 
 ## What it does
 
-- **Books** — add a book with title, author and number of copies. Each book gets
-  its own number (`BK-0001`). The list shows how many copies are free, with `+`
-  and `-` beside the count for the day another copy arrives or one is written
-  off. The count can never drop below the copies that are out, and the last copy
-  cannot be written off (remove the book instead). A book can only be removed
-  while no copy is out and no issue record points at it.
-- **Issue** — type part of a title, author or book number, then tap the matching
-  book. Student name, class, section, issue date and return deadline (14 days by
-  default). A book with no copies free cannot be issued.
-- **Records** — every issue with its deadline and status: out, overdue (with the
-  days late), or returned. Filter, and take a book back to free the copy.
+- **Books** — add a book with all the details above. Each book gets its own
+  number (`BK-0001`). The list shows the type, the shelf, the cost, the shop, how
+  many copies there are and how many are free, with `+` and `-` beside the count
+  for the day another copy arrives or one is written off. The count can never
+  drop below the copies that are out, and the last copy cannot be written off
+  (remove the book instead). A book can only be removed while no copy is out and
+  no issue record points at it.
+- **Issue** — type part of a title, author, shelf number or book number, then tap
+  the matching book; each match shows its shelf so it can be fetched without
+  looking it up. Student name, class, section, issue date and return deadline (14
+  days by default). A book with no copies free cannot be issued.
+- **Records** — every issue with the book's shelf, its deadline and its status:
+  out, overdue (with the days late), or returned. Filter, and take a book back to
+  free the copy.
 
 ## For whoever maintains this
 
 - `main.js` — the window, the sign-in check, the settings, and the IPC the window
-  is allowed to call.
+  is allowed to call. `catalogue:state` is the one channel that works before
+  sign-in, and it returns only what a student may see.
 - `store.js` — the records file: the rules, the lock, the atomic write with
-  fsync, the backup and its recovery, and the folder-move decisions.
+  fsync, the backup and its recovery, the folder-move decisions, and the
+  projection the student catalogue is built from.
 - `preload.js` — the only bridge; the window has no Node and no file access.
 - `renderer/` — the screens. Same HTML/CSS/JS as the web version.
+- `test/store.test.js` — the rules, tested directly with invented records:
+  `npm test`.
 
 Build the installer on Linux or Windows with:
 
 ```sh
 npm install
-npx electron-builder --win nsis
+npx electron-builder --win dir      # packages dist/win-unpacked
 ```
 
 This machine has no Wine, so the shipped installer is built as a self-extracting
-archive around the same packaged app (`electron-builder --win dir`, then 7-Zip's
-SFX). The result installs to `%LOCALAPPDATA%\Banasthali Library Records`.
+archive around that packaged app (7-Zip's `7zS.sfx` plus the packaged folder),
+which installs to `%LOCALAPPDATA%\Banasthali Library Records`.

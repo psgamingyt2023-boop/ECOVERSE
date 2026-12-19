@@ -192,6 +192,12 @@
     return this._call('info');
   };
 
+  // The student catalogue: read-only, and it works before sign-in because the
+  // main process builds it and strips the price and supplier out itself.
+  DesktopAdapter.prototype.catalogue = function () {
+    return this._call('catalogue');
+  };
+
   DesktopAdapter.prototype.chooseFolder = function () {
     return this._call('chooseFolder');
   };
@@ -396,6 +402,78 @@
     });
   };
 
+  /* ---------- what a book record must contain ---------- */
+
+  /*
+   * The same three rules the main process enforces, for the two modes that have
+   * no main process (the browser copy and the old shared database). The type
+   * and the shelf are required: a book with no shelf number cannot be found on
+   * the shelf, and a book with no type cannot be browsed by type.
+   */
+  var MAX_COST = 1000000;
+
+  function readCost(value) {
+    var text = clean(value).replace(/[\u20b9,\s]/g, '');
+    if (!text) return null;
+    var amount = Number(text);
+    if (!isFinite(amount)) throw fail('Enter the cost as a number, for example 250.');
+    if (amount < 0) throw fail('The cost cannot be less than zero.');
+    if (amount > MAX_COST) throw fail('That cost looks too high. Check the amount.');
+    return Math.round(amount * 100) / 100;
+  }
+
+  function readDetails(input) {
+    var category = clean(input.category);
+    var shelf = clean(input.shelf);
+    var supplier = clean(input.supplier);
+    if (category.length > 40) throw fail('The type is too long. Keep it to 40 characters or fewer.');
+    if (shelf.length > 40) throw fail('The shelf number is too long. Keep it to 40 characters or fewer.');
+    if (supplier.length > 120) throw fail('Where it was bought is too long. Keep it to 120 characters or fewer.');
+    if (!category) throw fail('Choose the type of book.');
+    if (!shelf) throw fail('Enter the shelf number where the book is kept.');
+    return { category: category, shelf: shelf, cost: readCost(input.cost), supplier: supplier };
+  }
+
+  /*
+   * The read-only view a student sees, built here for the modes that have no
+   * main process to build it. It carries no price, no supplier and no id.
+   */
+  function buildCatalogue(state) {
+    var today = todayISO();
+    var books = state.books.slice().sort(function (a, b) {
+      var byTitle = clean(a.title).toLowerCase().localeCompare(clean(b.title).toLowerCase());
+      return byTitle !== 0 ? byTitle : String(a.code).localeCompare(String(b.code));
+    });
+    return {
+      today: today,
+      books: books.map(function (book) {
+        var out = state.issues.filter(function (i) {
+          return i.bookId === book.id && !i.returnedAt;
+        }).sort(function (a, b) {
+          return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0;
+        }).map(function (i) {
+          return {
+            studentName: i.studentName,
+            studentClass: i.studentClass,
+            studentSection: i.studentSection,
+            dueDate: i.dueDate,
+            overdue: i.dueDate < today
+          };
+        });
+        return {
+          code: book.code,
+          title: book.title,
+          author: book.author,
+          category: clean(book.category),
+          shelf: clean(book.shelf),
+          copies: book.copies,
+          available: Math.max(0, book.copies - out.length),
+          out: out
+        };
+      })
+    };
+  }
+
   /* ---------- store ---------- */
 
   function LibraryStore(adapter) {
@@ -448,6 +526,13 @@
     return run;
   };
 
+  // The student catalogue. In the installed app the main process builds it, so
+  // the price and the supplier never cross into the window at all.
+  LibraryStore.prototype.catalogue = function () {
+    if (this.isDesktop && this.adapter.catalogue) return this.adapter.catalogue();
+    return this.load().then(function (state) { return buildCatalogue(state); });
+  };
+
   LibraryStore.prototype.load = function () {
     var self = this;
     return this._queue.then(function () { return self.adapter.load(); });
@@ -476,6 +561,10 @@
             code: book.code,
             title: book.title,
             author: book.author,
+            category: clean(book.category),
+            shelf: clean(book.shelf),
+            cost: typeof book.cost === 'number' ? book.cost : null,
+            supplier: clean(book.supplier),
             copies: book.copies,
             onLoan: out,
             available: Math.max(0, book.copies - out),
@@ -521,17 +610,27 @@
         type: 'addBook',
         title: input.title,
         author: input.author,
-        copies: input.copies
+        copies: input.copies,
+        category: input.category,
+        shelf: input.shelf,
+        cost: input.cost,
+        supplier: input.supplier
       });
     }
     var self = this;
     var title = clean(input.title);
     var author = clean(input.author);
     var copies = Math.floor(Number(input.copies));
+    var details;
 
     if (!title) return Promise.reject(fail('Enter the book title.'));
     if (!author) return Promise.reject(fail('Enter the author.'));
     if (!isFinite(copies) || copies < 1) return Promise.reject(fail('Copies must be 1 or more.'));
+    try {
+      details = readDetails(input);
+    } catch (err) {
+      return Promise.reject(err);
+    }
 
     return this._mutate(function (state) {
       var same = state.books.filter(function (b) {
@@ -545,6 +644,10 @@
         code: null,
         title: title,
         author: author,
+        category: details.category,
+        shelf: details.shelf,
+        cost: details.cost,
+        supplier: details.supplier,
         copies: copies,
         addedAt: new Date().toISOString()
       };
@@ -561,6 +664,54 @@
         var found = state.books.filter(function (b) { return b.id === saved.id; })[0];
         return { id: saved.id, code: found ? found.code : '', title: saved.title };
       });
+    });
+  };
+
+  /*
+   * Fix a book after it is saved: a shelf number typed wrong, the bill that
+   * turned up later, a book filed as a story that is really study material.
+   * The copy count is not part of this; it has its own buttons and its own
+   * rules.
+   */
+  LibraryStore.prototype.updateBook = function (id, input) {
+    if (this.isDesktop) {
+      return this._desktopMutate({
+        type: 'updateBook',
+        id: id,
+        title: input.title,
+        author: input.author,
+        category: input.category,
+        shelf: input.shelf,
+        cost: input.cost,
+        supplier: input.supplier
+      });
+    }
+    var title = clean(input.title);
+    var author = clean(input.author);
+    var details;
+    if (!title) return Promise.reject(fail('Enter the book title.'));
+    if (!author) return Promise.reject(fail('Enter the author.'));
+    try {
+      details = readDetails(input);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    return this._mutate(function (state) {
+      var book = findBook(state, id);
+      var clash = state.books.filter(function (b) {
+        return b.id !== book.id &&
+          clean(b.title).toLowerCase() === title.toLowerCase() &&
+          clean(b.author).toLowerCase() === author.toLowerCase();
+      })[0];
+      if (clash) throw fail('That book is already saved as ' + clash.code + '.');
+      book.title = title;
+      book.author = author;
+      book.category = details.category;
+      book.shelf = details.shelf;
+      book.cost = details.cost;
+      book.supplier = details.supplier;
+      book.updatedAt = new Date().toISOString();
+      return { id: book.id, code: book.code, title: book.title };
     });
   };
 
@@ -633,6 +784,7 @@
             bookId: issue.bookId,
             bookCode: (book && book.code) || issue.bookCode || '',
             bookTitle: (book && book.title) || issue.bookTitle || 'Unknown book',
+            bookShelf: clean(book && book.shelf),
             studentName: issue.studentName,
             studentClass: issue.studentClass,
             studentSection: issue.studentSection,
