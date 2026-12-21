@@ -6,7 +6,7 @@ what is out and overdue, and let students browse the catalogue themselves.
 
 ## Install
 
-Run `BanasthaliLibraryRecords-Setup-1.4.1.exe`. It is an ordinary Windows
+Run `BanasthaliLibraryRecords-Setup-1.4.2.exe`. It is an ordinary Windows
 installer:
 
 - it asks where to install (the default is `%LOCALAPPDATA%\Banasthali Library
@@ -35,8 +35,7 @@ Username `BPS`, password `LIB2026`.
 The password is checked by the app itself, not by the window, so a wrong one is
 refused before any record is read. It is stored as a hash, never as text.
 
-Students do not need it: **Students: browse the book catalogue** under the
-sign-in button opens the catalogue without the staff password.
+Every tab, the student catalogue included, is behind that password.
 
 ## What a book records
 
@@ -49,6 +48,7 @@ Every book carries:
 | **Shelf number** | Exactly where it sits, e.g. `A-3`. Required: a book with no shelf number cannot be found |
 | **Cost to school** | What it cost, in rupees. Can be left blank for an old book whose bill is gone |
 | **Bought from** | The shop or supplier |
+| **Purchased on** | The day the school bought it. Can be left blank for an old book |
 | Copies | How many the library owns; `+` and `-` beside the count as copies arrive or are written off |
 
 The type and the shelf are required when a book is saved. The cost and the shop
@@ -59,19 +59,26 @@ one.
 Books can be filtered by type above the list, and study material is a type of its
 own, so the textbooks can be seen apart from the stories in one click.
 
+Under the list is a count line: how many of the books are on the shelf right now
+out of the total, how many copies that is, how many copies are out with
+students, how many books are study material, and how many still need a shelf or
+a type. Beside it is **Download Excel**, which saves every book and every issue
+as a real spreadsheet (`.xlsx`) with two sheets: Books and Issued.
+
 ## The student catalogue
 
-A read-only catalogue of every book the school has: title, author, type, shelf
-number, how many copies are on the shelf, and, when a copy is out, which student
-has it and the date it is due back. It has a search box (title, author, shelf
-number or type) and a filter by type, and a switch for only the books that are on
-the shelf now.
+The **Students** tab is a read-only catalogue of every book the school has:
+title, author, type, shelf number, how many copies are on the shelf, and, when a
+copy is out, which student has it and the date it is due back. It has a search
+box (title, author, shelf number or type), a filter by type, and a switch for
+only the books on the shelf now. Under the list is a count line and its own
+**Download Excel**, which saves the catalogue as a spreadsheet without the price
+or the shop.
 
 Nothing in it can change a record. There is no form, no button that saves, and
 the list is built by the app's own process from a copy that has the price and the
-supplier stripped out before the screen ever sees it. It opens from the sign-in
-screen without the staff password, and from **Student catalogue** in the footer
-when a member of staff is signed in.
+supplier stripped out before the screen ever sees it. Like every other tab it is
+behind the staff password.
 
 ## Where the records are
 

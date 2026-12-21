@@ -63,6 +63,8 @@ function settingsSummary() {
     dataFile: config.dataFile,
     dataDir: path.dirname(config.dataFile),
     version: app.getVersion(),
+    // Where this copy of the program lives, so the window can say it plainly.
+    installDir: path.dirname(process.execPath),
     defaultDataFile: defaultDataFile()
   };
 }
@@ -159,13 +161,38 @@ handle('library:mutate', async (op) => {
 handle('library:info', () => settingsSummary());
 
 /*
- * The student catalogue. Deliberately outside requireUnlocked: a student
- * standing at the desk can read the library without the staff password, and
- * what comes back has already had the cost, the supplier and every id stripped
- * out of it in this process. There is no matching write channel, so the window
- * showing this has nothing to call that could change a record.
+ * Saving a spreadsheet. The window builds the workbook - it is the only side
+ * that holds the rows - and this asks Windows where to put it and writes the
+ * bytes. Nothing is written without the staff password, because every other
+ * channel here is behind the same lock.
+ */
+handle('export:save', async (payload) => {
+  requireUnlocked();
+  const name = String((payload && payload.name) || 'library-records.xlsx')
+    .replace(/[\\/:*?"<>|]/g, '-');
+  const bytes = payload && payload.bytes;
+  if (!bytes || !bytes.length) throw new Error('There was nothing to save.');
+
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save the spreadsheet',
+    defaultPath: path.join(app.getPath('downloads'), name),
+    filters: [{ name: 'Excel workbook', extensions: ['xlsx'] }]
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+
+  const target = /\.xlsx$/i.test(result.filePath) ? result.filePath : result.filePath + '.xlsx';
+  await fs.promises.writeFile(target, Buffer.from(bytes));
+  return { canceled: false, filePath: target };
+});
+
+/*
+ * The student catalogue, as its own tab. It is behind the same lock as every
+ * other screen, and what comes back has had the cost, the supplier and every id
+ * stripped out in this process, so the tab can only ever show what a student
+ * may see. There is no matching write channel.
  */
 handle('catalogue:state', async () => {
+  requireUnlocked();
   return catalogue(await records.snapshot());
 });
 

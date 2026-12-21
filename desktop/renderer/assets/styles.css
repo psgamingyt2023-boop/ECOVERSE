@@ -490,17 +490,12 @@ select:focus {
 
 /* ---------- the student catalogue ---------- */
 
-.catalogue[hidden] { display: none; }
-body.browsing > :not(.catalogue) { display: none !important; }
-
-.cat-main { padding-bottom: 40px; }
 .cat-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 20px;
   align-items: flex-end;
-  justify-content: space-between;
-  padding: 24px 0 14px;
+  padding: 18px 0 12px;
 }
 .cat-search-field { flex: 1 1 320px; max-width: 460px; }
 .cat-toolbar .summary { padding-bottom: 12px; }
@@ -575,4 +570,39 @@ body.browsing > :not(.catalogue) { display: none !important; }
 
 @media (max-width: 820px) {
   .cat-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The count line and the download sit under the list, where the numbers are. */
+.table-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.table-foot .summary { margin: 0; }
+.btn-quiet {
+  appearance: none;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: var(--radius);
+  padding: 8px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-quiet:hover { border-color: var(--accent); color: var(--accent); }
+.btn-quiet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Two short lines in the footer: where the records are, and which build this is. */
+.foot-notes { display: flex; flex-direction: column; gap: 2px; }
+#foot-build { color: var(--line-strong); }
+
+@media (max-width: 820px) {
+  .table-foot { flex-direction: column; align-items: flex-start; }
 }

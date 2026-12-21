@@ -22,10 +22,10 @@ Unicode true
 !define COMPANY      "Banasthali School"
 !define APPEXE       "Banasthali Library Records.exe"
 !ifndef VERSION
-  !define VERSION    "1.4.1"
+  !define VERSION    "1.4.2"
 !endif
 !ifndef VERSION4
-  !define VERSION4   "1.4.1.0"
+  !define VERSION4   "1.4.2.0"
 !endif
 !define UNKEY        "Software\Microsoft\Windows\CurrentVersion\Uninstall\BanasthaliLibraryRecords"
 !define REGKEY       "Software\BanasthaliSchool\LibraryRecords"

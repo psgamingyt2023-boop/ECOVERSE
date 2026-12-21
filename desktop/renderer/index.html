@@ -24,7 +24,6 @@
     </div>
     <button class="btn btn-primary gate-btn" type="submit">Open records</button>
     <p class="form-msg" id="gate-msg" role="status" aria-live="polite"></p>
-    <button class="btn-link gate-alt" type="button" id="gate-catalogue">Students: browse the book catalogue</button>
   </form>
 </div>
 
@@ -39,6 +38,7 @@
   <button class="tab" type="button" data-tab="books" aria-selected="true">Books</button>
   <button class="tab" type="button" data-tab="issue" aria-selected="false">Issue</button>
   <button class="tab" type="button" data-tab="records" aria-selected="false">Records</button>
+  <button class="tab" type="button" data-tab="students" aria-selected="false">Students</button>
 </nav>
 
 <main class="wrap">
@@ -73,12 +73,16 @@
         <input id="book-shelf" name="shelf" type="text" required maxlength="40" placeholder="e.g. A-3">
       </div>
       <div class="field">
-        <label for="book-cost">Cost to school (₹)</label>
-        <input id="book-cost" name="cost" type="number" min="0" step="1" inputmode="decimal" placeholder="e.g. 250">
-      </div>
-      <div class="field">
         <label for="book-copies">Copies</label>
         <input id="book-copies" name="copies" type="number" min="1" max="999" step="1" value="1" required>
+      </div>
+      <div class="field">
+        <label for="book-bought-on">Purchased on</label>
+        <input id="book-bought-on" name="boughtOn" type="date">
+      </div>
+      <div class="field">
+        <label for="book-cost">Cost to school (₹)</label>
+        <input id="book-cost" name="cost" type="number" min="0" step="1" inputmode="decimal" placeholder="e.g. 250">
       </div>
       <div class="field field-wide">
         <label for="book-supplier">Bought from</label>
@@ -96,10 +100,7 @@
     </form>
 
     <h2 class="section-head">Saved books <span class="count" id="books-count"></span></h2>
-    <div class="toolbar">
-      <div class="filters" role="group" aria-label="Filter books by type" id="book-type-filters"></div>
-      <p class="summary" id="books-summary"></p>
-    </div>
+    <div class="filters" role="group" aria-label="Filter books by type" id="book-type-filters"></div>
     <div class="table-scroll">
       <table class="table books-table" id="books-table">
         <thead>
@@ -108,6 +109,7 @@
             <th scope="col">Title</th>
             <th scope="col">Type</th>
             <th scope="col">Shelf</th>
+            <th scope="col">Purchased</th>
             <th scope="col" class="num">Cost</th>
             <th scope="col">Bought from</th>
             <th scope="col" class="num">Copies</th>
@@ -119,6 +121,10 @@
       </table>
     </div>
     <p class="empty" id="books-empty" hidden>No books yet. Add the first one above.</p>
+    <div class="table-foot">
+      <p class="summary" id="books-summary"></p>
+      <button class="btn btn-quiet" type="button" id="books-export">Download Excel</button>
+    </div>
   </section>
 
   <!-- ISSUE -->
@@ -198,32 +204,15 @@
     <p class="empty" id="records-empty" hidden>Nothing issued yet. Issue a book from the Issue tab.</p>
   </section>
 
-</main>
-
-<footer class="wrap foot">
-  <p id="foot-note">Banasthali School library records. Saved in this browser on this device.</p>
-  <span class="foot-actions">
-    <button class="btn-link" type="button" id="open-catalogue">Student catalogue</button>
-    <button class="btn-link" type="button" id="choose-folder" hidden>Change records folder</button>
-    <button class="btn-link" type="button" id="sign-out">Sign out</button>
-  </span>
-</footer>
-
-<!-- STUDENT CATALOGUE: read-only, no form, nothing that can change a record -->
-<div class="catalogue" id="catalogue" hidden>
-  <header class="masthead">
-    <div class="wrap">
-      <h1>Banasthali School</h1>
-      <p class="sub">Library catalogue · every book the school has</p>
-    </div>
-  </header>
-  <main class="wrap cat-main">
+  <!-- STUDENTS: the read-only catalogue, for looking a book up -->
+  <section class="panel" id="panel-students" hidden aria-labelledby="students-heading">
+    <h2 id="students-heading">Student catalogue</h2>
+    <p class="hint">Every book the school has, with where it sits and who has it. Looking up only: nothing on this page can be changed.</p>
     <div class="cat-toolbar">
       <div class="field cat-search-field">
         <label for="cat-search">Find a book</label>
         <input id="cat-search" type="text" placeholder="Title, author, shelf number or type" autocomplete="off" spellcheck="false">
       </div>
-      <p class="summary" id="cat-summary"></p>
     </div>
     <div class="filters" role="group" aria-label="Filter by type" id="cat-filters"></div>
     <label class="cat-toggle">
@@ -233,15 +222,26 @@
     <p class="form-msg" id="cat-msg" role="status" aria-live="polite"></p>
     <p class="empty" id="cat-empty" hidden>No book matches that.</p>
     <ul class="cat-list" id="cat-list"></ul>
-  </main>
-  <footer class="wrap foot">
-    <p>Banasthali School library catalogue. Reading only: nothing here can be changed.</p>
-    <span class="foot-actions">
-      <button class="btn-link" type="button" id="cat-back">Staff sign in</button>
-    </span>
-  </footer>
-</div>
+    <div class="table-foot">
+      <p class="summary" id="cat-summary"></p>
+      <button class="btn btn-quiet" type="button" id="cat-export">Download Excel</button>
+    </div>
+  </section>
 
+</main>
+
+<footer class="wrap foot">
+  <span class="foot-notes">
+    <p id="foot-note">Banasthali School library records. Saved in this browser on this device.</p>
+    <p id="foot-build"></p>
+  </span>
+  <span class="foot-actions">
+    <button class="btn-link" type="button" id="choose-folder" hidden>Change records folder</button>
+    <button class="btn-link" type="button" id="sign-out">Sign out</button>
+  </span>
+</footer>
+
+<script src="assets/xlsx.js"></script>
 <script src="assets/storage.js"></script>
 <script src="assets/app.js"></script>
 </body>

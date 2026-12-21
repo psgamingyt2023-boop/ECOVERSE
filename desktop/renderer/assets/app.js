@@ -22,9 +22,7 @@
       books: [],
       term: '',
       type: 'all',
-      availableOnly: false,
-      returnTo: 'gate',
-      timer: null
+      availableOnly: false
     }
   };
 
@@ -88,10 +86,12 @@
     show($('panel-books'), name === 'books');
     show($('panel-issue'), name === 'issue');
     show($('panel-records'), name === 'records');
+    show($('panel-students'), name === 'students');
     if (name === 'issue' && !state.selectedBook) {
       $('book-search').focus();
     }
     if (name === 'records') refreshIssues();
+    if (name === 'students') loadCatalogue();
   }
 
   /* ---------- books ---------- */
@@ -214,6 +214,28 @@
     return span;
   }
 
+  /*
+   * The line under the saved-books list: how much of the library is actually on
+   * the shelf right now, and the few numbers a librarian wants without counting.
+   */
+  function booksCountLine(shown) {
+    var titles = state.books.length;
+    var onShelfTitles = state.books.filter(function (b) { return b.available > 0; }).length;
+    var copiesOnShelf = state.books.reduce(function (n, b) { return n + b.available; }, 0);
+    var copiesOut = state.books.reduce(function (n, b) { return n + b.onLoan; }, 0);
+    var study = state.books.filter(function (b) { return textOf(b.category) === 'Study material'; }).length;
+    var missing = state.books.filter(function (b) { return !textOf(b.shelf) || !textOf(b.category); }).length;
+
+    var bits = [];
+    if (shown != null && shown !== titles) bits.push('showing ' + shown + ' of ' + titles);
+    bits.push(onShelfTitles + ' of ' + titles + (titles === 1 ? ' book' : ' books') + ' on the shelf now');
+    bits.push(copiesOnShelf + (copiesOnShelf === 1 ? ' copy' : ' copies') + ' on the shelf');
+    bits.push(copiesOut + ' out with students');
+    if (study) bits.push(study + ' study material');
+    if (missing) bits.push(missing + ' still need a shelf or type');
+    return bits.join(' \u00b7 ');
+  }
+
   function renderBooks() {
     var mark = fingerprint({ books: state.books, filter: state.typeFilter, editing: state.editingId });
     if (mark === lastDrawn.books) return;
@@ -230,13 +252,7 @@
     renderBookTypeFilters();
 
     var rows = booksOnFilter();
-    var onShelf = state.books.reduce(function (n, b) { return n + b.available; }, 0);
-    var missing = state.books.filter(function (b) { return !textOf(b.shelf) || !textOf(b.category); }).length;
-    var summary = rows.length === state.books.length
-      ? state.books.length + (state.books.length === 1 ? ' title' : ' titles') + ' \u00b7 ' + onShelf + ' on the shelf'
-      : 'Showing ' + rows.length + ' of ' + state.books.length + ' titles';
-    if (missing) summary += ' \u00b7 ' + missing + ' still need details';
-    $('books-summary').textContent = summary;
+    $('books-summary').textContent = booksCountLine(rows.length);
 
     rows.forEach(function (book) {
       var tr = document.createElement('tr');
@@ -276,6 +292,9 @@
       } else {
         shelf.appendChild(notSet());
       }
+
+      var purchased = cell('Purchased', 'nowrap');
+      purchased.textContent = book.boughtOn ? formatDate(book.boughtOn) : '\u2014';
 
       var cost = cell('Cost', 'num nowrap');
       cost.textContent = formatMoney(book.cost) || '\u2014';
@@ -365,6 +384,7 @@
       tr.appendChild(title);
       tr.appendChild(type);
       tr.appendChild(shelf);
+      tr.appendChild(purchased);
       tr.appendChild(cost);
       tr.appendChild(supplier);
       tr.appendChild(copies);
@@ -409,6 +429,7 @@
       shelf: formValue('book-shelf'),
       cost: formValue('book-cost'),
       supplier: formValue('book-supplier'),
+      boughtOn: formValue('book-bought-on'),
       copies: formValue('book-copies')
     };
   }
@@ -424,6 +445,7 @@
     $('book-type-other').value = '';
     show($('book-type-other-field'), false);
     $('book-shelf').value = '';
+    $('book-bought-on').value = '';
     $('book-cost').value = '';
     $('book-supplier').value = '';
     $('book-copies').value = '1';
@@ -442,6 +464,7 @@
     $('book-type-other').value = known ? '' : textOf(book.category);
     show($('book-type-other-field'), $('book-type').value === 'Other');
     $('book-shelf').value = textOf(book.shelf);
+    $('book-bought-on').value = textOf(book.boughtOn);
     $('book-cost').value = typeof book.cost === 'number' ? String(book.cost) : '';
     $('book-supplier').value = textOf(book.supplier);
     $('book-copies').value = String(book.copies);
@@ -696,6 +719,20 @@
     }).catch(function () { /* the footer is not worth an error message */ });
   }
 
+  /*
+   * Which copy of the app this is, and where it is installed. It settles the
+   * "is this the installed app or the setup file" question at a glance.
+   */
+  function showBuild() {
+    if (!store.isDesktop || !store.adapter.info) return;
+    store.adapter.info().then(function (info) {
+      var bits = [];
+      if (info.version) bits.push('Version ' + info.version);
+      if (info.installDir) bits.push('installed in ' + info.installDir);
+      $('foot-build').textContent = bits.join(' \u00b7 ');
+    }).catch(function () { /* the footer is not worth an error */ });
+  }
+
   function setDates() {
     var today = global.Library.todayISO();
     $('issue-date').value = today;
@@ -812,54 +849,130 @@
     });
   }
 
+  /* ---------- the spreadsheets ---------- */
+
+  function statusWord(status) {
+    if (status === 'returned') return 'Returned';
+    if (status === 'overdue') return 'Overdue';
+    return 'Out';
+  }
+
+  function saveWorkbook(name, sheets, node) {
+    var bytes;
+    try {
+      bytes = global.Xlsx.build(sheets);
+    } catch (err) {
+      message(node, 'The spreadsheet could not be made: ' + errorText(err));
+      return;
+    }
+
+    if (store.isDesktop && global.desktop && global.desktop.saveFile) {
+      global.desktop.saveFile(name, bytes).then(function (reply) {
+        if (!reply || !reply.ok) {
+          message(node, (reply && reply.error) || 'The spreadsheet could not be saved.');
+          return;
+        }
+        if (!reply.data || reply.data.canceled) return;
+        message(node, 'Saved as ' + reply.data.filePath, true);
+      }, function () {
+        message(node, 'The spreadsheet could not be saved.');
+      });
+      return;
+    }
+
+    // The browser copy has no save dialog, so hand the file to the browser.
+    var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    global.setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    message(node, name + ' downloaded.', true);
+  }
+
+  /*
+   * Every book, with everything the school records about it, and a second sheet
+   * of every issue. This is the staff copy: it carries the price and the shop.
+   */
+  function exportBooks() {
+    var books = state.books.map(function (book) {
+      return [
+        book.code, book.title, book.author, book.category, book.shelf,
+        book.boughtOn || '',
+        typeof book.cost === 'number' ? book.cost : '',
+        book.supplier, book.copies, book.onLoan, book.available
+      ];
+    });
+    var issues = state.issues.map(function (issue) {
+      return [
+        issue.studentName, issue.studentClass, issue.studentSection,
+        issue.bookCode, issue.bookTitle, issue.bookShelf || '',
+        issue.issueDate, issue.dueDate, issue.returnedAt || '', statusWord(issue.status)
+      ];
+    });
+
+    saveWorkbook('Banasthali-library-books-' + global.Library.todayISO() + '.xlsx', [
+      {
+        name: 'Books',
+        widths: [10, 40, 24, 16, 10, 13, 12, 26, 8, 7, 10],
+        rows: [['Book ID', 'Title', 'Author', 'Type', 'Shelf', 'Purchased on',
+          'Cost to school (Rs)', 'Bought from', 'Copies', 'Out', 'On the shelf']].concat(books)
+      },
+      {
+        name: 'Issued',
+        widths: [24, 8, 9, 10, 40, 10, 12, 12, 12, 10],
+        rows: [['Student', 'Class', 'Section', 'Book ID', 'Book', 'Shelf',
+          'Issued', 'Deadline', 'Returned', 'Status']].concat(issues)
+      }
+    ], $('book-msg'));
+  }
+
+  /*
+   * The same download from the student catalogue, with only what that page
+   * shows: no price, no shop, no ids.
+   */
+  function exportCatalogue() {
+    var rows = state.cat.books.map(function (book) {
+      var out = book.out.map(function (entry) {
+        var where = [entry.studentClass, entry.studentSection].filter(Boolean).join(' ');
+        return entry.studentName + (where ? ' (' + where + ')' : '') + ' due ' + entry.dueDate +
+          (entry.overdue ? ' - overdue' : '');
+      }).join('; ');
+      return [book.code, book.title, book.author, book.category, book.shelf,
+        book.copies, book.available, out];
+    });
+
+    saveWorkbook('Banasthali-library-catalogue-' + global.Library.todayISO() + '.xlsx', [
+      {
+        name: 'Catalogue',
+        widths: [10, 40, 24, 16, 10, 8, 12, 60],
+        rows: [['Book ID', 'Title', 'Author', 'Type', 'Shelf', 'Copies',
+          'On the shelf', 'Out with']].concat(rows)
+      }
+    ], $('cat-msg'));
+  }
+
+  function onExportBooks() {
+    message($('book-msg'), '');
+    refreshBooks().then(refreshIssues).then(exportBooks);
+  }
+
+  function onExportCatalogue() {
+    message($('cat-msg'), '');
+    loadCatalogue().then(exportCatalogue);
+  }
+
   /* ---------- the student catalogue ---------- */
 
   /*
-   * A catalogue a student can read, with no way to change anything: there is no
-   * form here, no button that saves, and the list itself is built in the main
-   * process from a copy that never carried the price the school paid or the
-   * shop it came from. It opens from the sign-in screen without the staff
-   * password, because the point of it is that a student can look a book up.
+   * A catalogue to look a book up in, with no way to change anything: no form,
+   * no button that saves, and the list itself is built in the main process from
+   * a copy that never carried the price the school paid or the shop it came
+   * from.
    */
-  function openCatalogue(fromStaff) {
-    state.cat.returnTo = fromStaff ? 'staff' : 'gate';
-    $('cat-back').textContent = fromStaff ? 'Back to records' : 'Staff sign in';
-    $('cat-search').value = '';
-    state.cat.term = '';
-    state.cat.type = 'all';
-    state.cat.availableOnly = false;
-    $('cat-available').checked = false;
-    message($('cat-msg'), '');
-    document.body.classList.remove('locked');
-    document.body.classList.add('browsing');
-    show($('catalogue'), true);
-    $('cat-search').focus();
-    loadCatalogue();
-    if (!state.cat.timer) {
-      state.cat.timer = global.setInterval(function () {
-        if (document.visibilityState !== 'visible') return;
-        if ($('catalogue').hidden) return;
-        loadCatalogue();
-      }, 15000);
-    }
-  }
-
-  function closeCatalogue() {
-    show($('catalogue'), false);
-    document.body.classList.remove('browsing');
-    if (state.cat.timer) {
-      global.clearInterval(state.cat.timer);
-      state.cat.timer = null;
-    }
-    if (state.cat.returnTo === 'staff') {
-      selectTab('books');
-    } else {
-      document.body.classList.add('locked');
-      $('gate').removeAttribute('hidden');
-      $('gate-user').focus();
-    }
-  }
-
   function loadCatalogue() {
     return store.catalogue().then(function (data) {
       state.cat.books = (data && data.books) || [];
@@ -1128,11 +1241,10 @@
   function boot() {
     $('gate-form').addEventListener('submit', onSubmitGate);
     $('sign-out').addEventListener('click', signOut);
-    $('gate-catalogue').addEventListener('click', function () { openCatalogue(false); });
-    $('open-catalogue').addEventListener('click', function () { openCatalogue(true); });
-    $('cat-back').addEventListener('click', closeCatalogue);
     $('cat-search').addEventListener('input', onCatSearch);
     $('cat-available').addEventListener('change', onCatAvailable);
+    $('books-export').addEventListener('click', onExportBooks);
+    $('cat-export').addEventListener('click', onExportCatalogue);
     if (gateIsOpen()) {
       unlock();
       start();
@@ -1213,6 +1325,7 @@
 
     if (store.isDesktop) {
       showDataFile();
+      showBuild();
       var choose = $('choose-folder');
       if (choose) {
         choose.removeAttribute('hidden');
@@ -1253,6 +1366,7 @@
         if (document.visibilityState !== 'visible') return;
         refreshBooks();
         refreshIssues();
+        if (!$('panel-students').hidden) loadCatalogue();
       }, 5000);
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'visible') {

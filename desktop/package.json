@@ -1,7 +1,7 @@
 {
   "name": "banasthali-library-records",
   "productName": "Banasthali Library Records",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Library records for Banasthali School",
   "main": "main.js",
   "author": "Banasthali School",

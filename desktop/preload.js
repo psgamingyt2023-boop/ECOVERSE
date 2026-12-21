@@ -5,9 +5,9 @@
  * screens can do is listed here; the window itself has no access to the file
  * system, no Node, and no way to reach the records except through these calls.
  *
- * `catalogue` is the one call that works before sign-in: it returns the
- * read-only book list a student may browse, already stripped of prices and
- * supplier names by the main process.
+ * `catalogue` returns the read-only book list, already stripped of prices and
+ * supplier names by the main process. `saveFile` writes a spreadsheet the
+ * window built, after asking where to put it.
  *
  * Each call returns { ok, data } or { ok: false, error } rather than throwing,
  * because an Error thrown across this bridge loses its message on the way.
@@ -26,5 +26,6 @@ contextBridge.exposeInMainWorld('desktop', {
   mutate: (op) => invoke('library:mutate', op),
   info: () => invoke('library:info'),
   catalogue: () => invoke('catalogue:state'),
+  saveFile: (name, bytes) => invoke('export:save', { name, bytes }),
   chooseFolder: () => invoke('library:chooseFolder')
 });

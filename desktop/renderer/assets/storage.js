@@ -422,6 +422,20 @@
     return Math.round(amount * 100) / 100;
   }
 
+  function readDay(value) {
+    var text = clean(value);
+    if (!text) return '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw fail('Enter the date it was bought as a date.');
+    var parts = text.split('-');
+    var when = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+    if (when.getUTCFullYear() !== Number(parts[0]) || when.getUTCMonth() !== Number(parts[1]) - 1 ||
+        when.getUTCDate() !== Number(parts[2])) {
+      throw fail('That is not a real date.');
+    }
+    if (text > todayISO()) throw fail('The date it was bought cannot be in the future.');
+    return text;
+  }
+
   function readDetails(input) {
     var category = clean(input.category);
     var shelf = clean(input.shelf);
@@ -431,7 +445,13 @@
     if (supplier.length > 120) throw fail('Where it was bought is too long. Keep it to 120 characters or fewer.');
     if (!category) throw fail('Choose the type of book.');
     if (!shelf) throw fail('Enter the shelf number where the book is kept.');
-    return { category: category, shelf: shelf, cost: readCost(input.cost), supplier: supplier };
+    return {
+      category: category,
+      shelf: shelf,
+      cost: readCost(input.cost),
+      supplier: supplier,
+      boughtOn: readDay(input.boughtOn)
+    };
   }
 
   /*
@@ -565,6 +585,7 @@
             shelf: clean(book.shelf),
             cost: typeof book.cost === 'number' ? book.cost : null,
             supplier: clean(book.supplier),
+            boughtOn: clean(book.boughtOn),
             copies: book.copies,
             onLoan: out,
             available: Math.max(0, book.copies - out),
@@ -614,7 +635,8 @@
         category: input.category,
         shelf: input.shelf,
         cost: input.cost,
-        supplier: input.supplier
+        supplier: input.supplier,
+        boughtOn: input.boughtOn
       });
     }
     var self = this;
@@ -648,6 +670,7 @@
         shelf: details.shelf,
         cost: details.cost,
         supplier: details.supplier,
+        boughtOn: details.boughtOn,
         copies: copies,
         addedAt: new Date().toISOString()
       };
@@ -683,7 +706,8 @@
         category: input.category,
         shelf: input.shelf,
         cost: input.cost,
-        supplier: input.supplier
+        supplier: input.supplier,
+        boughtOn: input.boughtOn
       });
     }
     var title = clean(input.title);
@@ -710,6 +734,7 @@
       book.shelf = details.shelf;
       book.cost = details.cost;
       book.supplier = details.supplier;
+      book.boughtOn = details.boughtOn;
       book.updatedAt = new Date().toISOString();
       return { id: book.id, code: book.code, title: book.title };
     });

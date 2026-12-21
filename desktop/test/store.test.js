@@ -168,6 +168,39 @@ test('a book edited while it is out keeps the issue pointing at it', () => {
   assert.strictEqual(view.books[0].out.length, 1);
 });
 
+/* ---------- the purchase date ---------- */
+
+test('the day it was bought is kept with the price and the shop', () => {
+  const state = fresh();
+  add(state, { boughtOn: '2025-06-14' });
+  assert.strictEqual(state.books[0].boughtOn, '2025-06-14');
+});
+
+test('a purchase date can be left blank', () => {
+  const state = fresh();
+  add(state, { boughtOn: '' });
+  assert.strictEqual(state.books[0].boughtOn, '');
+});
+
+test('a purchase date that is not a date, or not real, or in the future is refused', () => {
+  const state = fresh();
+  assert.throws(() => add(state, { boughtOn: '14 June 2025' }), /as a date/i);
+  assert.throws(() => add(state, { boughtOn: '2025-02-30' }), /not a real date/i);
+  assert.throws(() => add(state, { boughtOn: '2099-01-01' }), /future/i);
+  assert.strictEqual(state.books.length, 0);
+});
+
+test('the purchase date can be corrected after the book is saved', () => {
+  const state = fresh();
+  const saved = add(state, { boughtOn: '' });
+  apply(state, {
+    type: 'updateBook', id: saved.id, title: BOOK.title, author: BOOK.author,
+    category: 'Story', shelf: 'A-3', cost: '250', supplier: 'Gupta Book Depot',
+    boughtOn: '2025-04-01'
+  });
+  assert.strictEqual(state.books[0].boughtOn, '2025-04-01');
+});
+
 /* ---------- records made before this version ---------- */
 
 test('a records file from before this version still opens, and its books can be given a shelf', () => {
@@ -268,12 +301,12 @@ async function tempDir() {
   return await fsp.mkdtemp(path.join(os.tmpdir(), 'library-test-'));
 }
 
-test('the new fields survive a save and a reload of the records file', async () => {
+test('the new fields, including the purchase date, survive a save and a reload', async () => {
   const dir = await tempDir();
   const file = path.join(dir, 'library-records.json');
   const store = new RecordsFile(file);
 
-  const { state } = await store.mutate(Object.assign({ type: 'addBook' }, BOOK));
+  const { state } = await store.mutate(Object.assign({ type: 'addBook' }, BOOK, { boughtOn: '2025-06-14' }));
   assert.strictEqual(state.books.length, 1);
 
   const again = await new RecordsFile(file).snapshot();
@@ -281,6 +314,7 @@ test('the new fields survive a save and a reload of the records file', async () 
   assert.strictEqual(again.books[0].shelf, 'A-3');
   assert.strictEqual(again.books[0].cost, 250);
   assert.strictEqual(again.books[0].supplier, 'Gupta Book Depot');
+  assert.strictEqual(again.books[0].boughtOn, '2025-06-14');
   await fsp.rm(dir, { recursive: true, force: true });
 });
 

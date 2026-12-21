@@ -303,6 +303,7 @@ function addBook(state, op) {
     shelf: details.shelf,
     cost: details.cost,
     supplier: details.supplier,
+    boughtOn: details.boughtOn,
     copies,
     addedAt: new Date().toISOString()
   };
@@ -321,10 +322,26 @@ function readDetails(op) {
   const shelf = within(op.shelf, 'shelf', 'The shelf number');
   const supplier = within(op.supplier, 'supplier', 'Where it was bought');
   const cost = readCost(op.cost);
+  const boughtOn = readDay(op.boughtOn);
 
   if (!category) throw fail('Choose the type of book.');
   if (!shelf) throw fail('Enter the shelf number where the book is kept.');
-  return { category, shelf, cost, supplier };
+  return { category, shelf, cost, supplier, boughtOn };
+}
+
+/* The day the school bought it. Blank is allowed for books whose bill is long
+ * gone; a date that has not happened yet is a typo, not a purchase. */
+function readDay(value) {
+  const text = clean(value);
+  if (!text) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw fail('Enter the date it was bought as a date.');
+  const [y, m, d] = text.split('-').map(Number);
+  const when = new Date(Date.UTC(y, m - 1, d));
+  if (when.getUTCFullYear() !== y || when.getUTCMonth() !== m - 1 || when.getUTCDate() !== d) {
+    throw fail('That is not a real date.');
+  }
+  if (text > todayISO()) throw fail('The date it was bought cannot be in the future.');
+  return text;
 }
 
 /* Rupees, typed as digits. Blank is allowed: the school may not know what an
@@ -369,6 +386,7 @@ function updateBook(state, op) {
   book.shelf = details.shelf;
   book.cost = details.cost;
   book.supplier = details.supplier;
+  book.boughtOn = details.boughtOn;
   book.updatedAt = new Date().toISOString();
   return { id: book.id, code: book.code, title: book.title };
 }
