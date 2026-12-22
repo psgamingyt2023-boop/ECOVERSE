@@ -1143,6 +1143,14 @@
     renderCatalogue();
   }
 
+  // Student mode is the only thing on screen there, so it re-reads on its own:
+  // another PC may have issued or returned something since.
+  global.setInterval(function () {
+    if (!document.body.classList.contains('student')) return;
+    if (document.visibilityState !== 'visible') return;
+    loadCatalogue();
+  }, 15000);
+
   function onCatAvailable() {
     state.cat.availableOnly = $('cat-available').checked;
     renderCatalogue();
@@ -1174,22 +1182,61 @@
     }
   }
 
+  /*
+   * Three ways the window can look:
+   *
+   *   booting  the first screen: Teacher or Student, nothing else
+   *   locked   the staff password, after Teacher was chosen
+   *   student  the catalogue, read-only, no password
+   *   (none)   the staff app, after the password was accepted
+   */
+  function showBoot() {
+    document.body.className = 'booting';
+    show($('boot'), true);
+    $('gate').setAttribute('hidden', '');
+    message($('gate-msg'), '');
+  }
+
+  function showGate() {
+    document.body.className = 'locked';
+    show($('boot'), false);
+    $('gate').removeAttribute('hidden');
+    $('gate-user').value = '';
+    $('gate-pass').value = '';
+    message($('gate-msg'), '');
+    $('gate-user').focus();
+  }
+
+  function enterStudentMode() {
+    document.body.className = 'student';
+    show($('boot'), false);
+    $('gate').setAttribute('hidden', '');
+    show($('panel-books'), false);
+    show($('panel-issue'), false);
+    show($('panel-records'), false);
+    show($('panel-students'), true);
+    show($('teacher-from-student'), true);
+    show($('choose-folder'), false);
+    show($('sign-out'), false);
+    $('foot-note').textContent =
+      'Banasthali School library catalogue. Looking up only: nothing here can be changed.';
+    $('foot-build').textContent = '';
+    message($('cat-msg'), '');
+    loadCatalogue();
+    $('cat-search').focus();
+  }
+
   function unlock() {
     if (!store.isRemote) {
       try {
         global.sessionStorage.setItem(GATE_KEY, 'open');
       } catch (e) { /* private mode: the gate asks again next time */ }
     }
-    document.body.classList.remove('locked');
+    document.body.className = '';
+    show($('boot'), false);
     $('gate').setAttribute('hidden', '');
-  }
-
-  function lockScreen() {
-    document.body.classList.add('locked');
-    $('gate').removeAttribute('hidden');
-    $('gate-user').value = '';
-    $('gate-pass').value = '';
-    $('gate-user').focus();
+    show($('teacher-from-student'), false);
+    show($('sign-out'), true);
   }
 
   function onSubmitGate(event) {
@@ -1239,6 +1286,10 @@
   }
 
   function boot() {
+    $('boot-teacher').addEventListener('click', showGate);
+    $('boot-student').addEventListener('click', enterStudentMode);
+    $('gate-back').addEventListener('click', showBoot);
+    $('teacher-from-student').addEventListener('click', showGate);
     $('gate-form').addEventListener('submit', onSubmitGate);
     $('sign-out').addEventListener('click', signOut);
     $('cat-search').addEventListener('input', onCatSearch);
@@ -1249,7 +1300,7 @@
       unlock();
       start();
     } else {
-      $('gate-user').focus();
+      showBoot();
     }
   }
 

@@ -10,6 +10,23 @@
 </head>
 <body class="locked">
 
+<div class="boot" id="boot">
+  <div class="boot-card">
+    <p class="boot-school">Banasthali School</p>
+    <h1 class="boot-title">Library records</h1>
+    <div class="boot-choices">
+      <button class="boot-choice" type="button" id="boot-teacher">
+        <span class="boot-choice-name">Teacher</span>
+        <span class="boot-choice-note">Add books, issue them, see what is out</span>
+      </button>
+      <button class="boot-choice" type="button" id="boot-student">
+        <span class="boot-choice-name">Student</span>
+        <span class="boot-choice-note">Look up what the library has</span>
+      </button>
+    </div>
+  </div>
+</div>
+
 <div class="gate" id="gate">
   <form class="gate-card" id="gate-form" autocomplete="off" novalidate>
     <p class="gate-school">Banasthali School</p>
@@ -24,6 +41,7 @@
     </div>
     <button class="btn btn-primary gate-btn" type="submit">Open records</button>
     <p class="form-msg" id="gate-msg" role="status" aria-live="polite"></p>
+    <button class="btn-link gate-alt" type="button" id="gate-back">Back</button>
   </form>
 </div>
 
@@ -38,7 +56,6 @@
   <button class="tab" type="button" data-tab="books" aria-selected="true">Books</button>
   <button class="tab" type="button" data-tab="issue" aria-selected="false">Issue</button>
   <button class="tab" type="button" data-tab="records" aria-selected="false">Records</button>
-  <button class="tab" type="button" data-tab="students" aria-selected="false">Students</button>
 </nav>
 
 <main class="wrap">
@@ -236,6 +253,7 @@
     <p id="foot-build"></p>
   </span>
   <span class="foot-actions">
+    <button class="btn-link" type="button" id="teacher-from-student" hidden>Teacher sign in</button>
     <button class="btn-link" type="button" id="choose-folder" hidden>Change records folder</button>
     <button class="btn-link" type="button" id="sign-out">Sign out</button>
   </span>

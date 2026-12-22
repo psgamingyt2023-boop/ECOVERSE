@@ -167,11 +167,13 @@ handle('library:info', () => settingsSummary());
  * channel here is behind the same lock.
  */
 handle('export:save', async (payload) => {
-  requireUnlocked();
+  // Also allowed in Student mode: the catalogue's own download writes a
+  // spreadsheet the person chose a place for, and touches no record.
   const name = String((payload && payload.name) || 'library-records.xlsx')
     .replace(/[\\/:*?"<>|]/g, '-');
   const bytes = payload && payload.bytes;
   if (!bytes || !bytes.length) throw new Error('There was nothing to save.');
+  if (bytes.length > 20 * 1024 * 1024) throw new Error('That file is too large to save.');
 
   const result = await dialog.showSaveDialog(mainWindow, {
     title: 'Save the spreadsheet',
@@ -186,13 +188,13 @@ handle('export:save', async (payload) => {
 });
 
 /*
- * The student catalogue, as its own tab. It is behind the same lock as every
- * other screen, and what comes back has had the cost, the supplier and every id
- * stripped out in this process, so the tab can only ever show what a student
- * may see. There is no matching write channel.
+ * Student mode. This is the one read that works without the staff password,
+ * because a student choosing Student on the first screen must be able to look a
+ * book up. What comes back has the cost, the supplier and every id stripped out
+ * in this process, and there is no write channel that follows it, so the window
+ * showing this has nothing it could call to change a record.
  */
 handle('catalogue:state', async () => {
-  requireUnlocked();
   return catalogue(await records.snapshot());
 });
 

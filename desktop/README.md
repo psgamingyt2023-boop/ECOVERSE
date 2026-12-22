@@ -6,7 +6,7 @@ what is out and overdue, and let students browse the catalogue themselves.
 
 ## Install
 
-Run `BanasthaliLibraryRecords-Setup-1.4.2.exe`. It is an ordinary Windows
+Run `BanasthaliLibraryRecords-Setup-1.4.3.exe`. It is an ordinary Windows
 installer:
 
 - it asks where to install (the default is `%LOCALAPPDATA%\Banasthali Library
@@ -28,14 +28,19 @@ Apps. The uninstaller removes the program, the shortcuts and its Settings entry,
 and asks before deleting the records: answer No to keep the library for a later
 install.
 
-## Sign in
+## Opening it
 
-Username `BPS`, password `LIB2026`.
+The first screen offers two choices, and nothing else:
+
+- **Teacher** asks for the staff username and password, `BPS` / `LIB2026`, and
+  opens the library itself: Books, Issue and Records.
+- **Student** asks for nothing and opens straight into the catalogue.
 
 The password is checked by the app itself, not by the window, so a wrong one is
 refused before any record is read. It is stored as a hash, never as text.
 
-Every tab, the student catalogue included, is behind that password.
+From Student mode, **Teacher sign in** at the bottom of the window asks for that
+password again. There is no other way from one to the other.
 
 ## What a book records
 
@@ -65,9 +70,9 @@ students, how many books are study material, and how many still need a shelf or
 a type. Beside it is **Download Excel**, which saves every book and every issue
 as a real spreadsheet (`.xlsx`) with two sheets: Books and Issued.
 
-## The student catalogue
+## Student mode
 
-The **Students** tab is a read-only catalogue of every book the school has:
+The catalogue is what the **Student** choice opens, and it is a read-only catalogue of every book the school has:
 title, author, type, shelf number, how many copies are on the shelf, and, when a
 copy is out, which student has it and the date it is due back. It has a search
 box (title, author, shelf number or type), a filter by type, and a switch for
@@ -75,10 +80,10 @@ only the books on the shelf now. Under the list is a count line and its own
 **Download Excel**, which saves the catalogue as a spreadsheet without the price
 or the shop.
 
-Nothing in it can change a record. There is no form, no button that saves, and
-the list is built by the app's own process from a copy that has the price and the
-supplier stripped out before the screen ever sees it. Like every other tab it is
-behind the staff password.
+Nothing in it can change a record. There is no form, no button that saves, the
+app's own process refuses every change while Student mode is open, and the list
+is built from a copy that has the price and the supplier stripped out before the
+screen ever sees it.
 
 ## Where the records are
 
@@ -110,6 +115,8 @@ A folder that has gone away is reported in plain words, and nothing is written.
 A lock left behind by a PC that crashed is taken over after twenty seconds.
 
 ## What it does
+
+Teacher mode has three tabs:
 
 - **Books** — add a book with all the details above. Each book gets its own
   number (`BK-0001`). The list shows the type, the shelf, the cost, the shop, how
