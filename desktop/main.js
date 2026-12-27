@@ -48,6 +48,42 @@ function migrateOldSettings() {
   }
 }
 
+/*
+ * The records folder used to be called by the old name too. A library that is
+ * still in the old default folder is copied to the new one and switched over,
+ * so the app never has to show the old name in its footer. Only that exact
+ * default is touched: a folder someone chose for themselves, or a shared folder
+ * on the network, stays exactly where it is.
+ */
+const OLD_LIBRARY_FOLDER = 'Banasthali Library';
+
+function migrateRecordsFolder() {
+  try {
+    const oldDefault = path.join(app.getPath('documents'), OLD_LIBRARY_FOLDER, 'library-records.json');
+    if (config.dataFile !== oldDefault) return false;      // a chosen folder stays put
+    if (!fs.existsSync(oldDefault)) return false;          // nothing to move
+    const nextDefault = defaultDataFile();
+    if (fs.existsSync(nextDefault)) return false;          // already copied
+
+    fs.mkdirSync(path.dirname(nextDefault), { recursive: true });
+    fs.copyFileSync(oldDefault, nextDefault);
+    const backup = oldDefault + '.backup';
+    if (fs.existsSync(backup)) fs.copyFileSync(backup, nextDefault + '.backup');
+
+    // Only switch over once the copy reads back as the same library. The old
+    // folder is left alone, so there is still a copy if anything looks wrong.
+    const before = JSON.parse(fs.readFileSync(oldDefault, 'utf8'));
+    const after = JSON.parse(fs.readFileSync(nextDefault, 'utf8'));
+    const same = JSON.stringify(before) === JSON.stringify(after);
+    if (!same) return false;
+
+    config.dataFile = nextDefault;
+    return true;
+  } catch (err) {
+    return false;   // on any doubt, stay on the folder that already works
+  }
+}
+
 function loadConfig() {
   migrateOldSettings();
   configPath = path.join(app.getPath('userData'), 'settings.json');
@@ -59,6 +95,7 @@ function loadConfig() {
   if (!config.dataFile) config.dataFile = defaultDataFile();
   delete config.mode;
   delete config.cloud;
+  migrateRecordsFolder();
   if (!config.passwordSalt || !config.passwordHash) {
     // First run: the staff password that was asked for, stored as a scrypt hash
     // so no file contains the password itself.
