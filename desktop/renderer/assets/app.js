@@ -15,6 +15,7 @@
     options: [],
     activeOption: -1,
     filter: 'all',
+    year: null,           // Records tab: 'all', or one year of the issue date
     searchToken: 0,
     typeFilter: 'all',    // Books tab, by type
     editingId: null,      // the book being edited, if any
@@ -713,7 +714,7 @@
 
   function showDataFile() {
     return store.adapter.info().then(function (info) {
-      $('foot-note').textContent = 'Banasthali School library records. Records folder: ' +
+      $('foot-note').textContent = 'School library records. Records folder: ' +
         (info.dataDir || info.dataFile || '');
       return info;
     }).catch(function () { /* the footer is not worth an error message */ });
@@ -741,9 +742,55 @@
 
   /* ---------- records ---------- */
 
+  /* The year an issue belongs to comes from the issue date already stored, so
+   * there is nothing extra for the librarian to fill in. */
+  function issueYear(issue) {
+    return String(issue.issueDate || '').slice(0, 4);
+  }
+
+  function yearsInIssues() {
+    var seen = {};
+    var years = [];
+    state.issues.forEach(function (issue) {
+      var year = issueYear(issue);
+      if (!/^\d{4}$/.test(year) || seen[year]) return;
+      seen[year] = true;
+      years.push(year);
+    });
+    // Newest first, because the year someone wants is nearly always this one.
+    years.sort(function (a, b) { return a < b ? 1 : a > b ? -1 : 0; });
+    return years;
+  }
+
+  function renderYearOptions() {
+    var select = $('records-year');
+    var years = yearsInIssues();
+    if (state.year === null || (state.year !== 'all' && years.indexOf(state.year) === -1)) {
+      state.year = years.length ? years[0] : 'all';
+    }
+    var mark = years.join(',') + '|' + state.year;
+    if (select.dataset.drawn === mark) return;
+    select.dataset.drawn = mark;
+    select.innerHTML = '';
+
+    var all = document.createElement('option');
+    all.value = 'all';
+    all.textContent = 'All years';
+    select.appendChild(all);
+
+    years.forEach(function (year) {
+      var option = document.createElement('option');
+      option.value = year;
+      option.textContent = year;
+      select.appendChild(option);
+    });
+    select.value = state.year;
+  }
+
   function renderIssues() {
     var today = global.Library.todayISO();
-    var mark = fingerprint({ issues: state.issues, filter: state.filter, today: today });
+    renderYearOptions();
+    var mark = fingerprint({ issues: state.issues, filter: state.filter, year: state.year, today: today });
     if (mark === lastDrawn.issues) return;
     lastDrawn.issues = mark;
 
@@ -753,18 +800,28 @@
     var pageTop = pageScroll();
     body.innerHTML = '';
 
-    var rows = state.issues.filter(function (issue) {
+    // One academic year at a time, or all of them.
+    var inYear = state.issues.filter(function (issue) {
+      return state.year === 'all' || issueYear(issue) === state.year;
+    });
+
+    var rows = inYear.filter(function (issue) {
       if (state.filter === 'all') return true;
       return issue.status === state.filter;
     });
 
-    var out = state.issues.filter(function (i) { return i.status === 'out'; }).length;
-    var overdue = state.issues.filter(function (i) { return i.status === 'overdue'; }).length;
-    var returned = state.issues.filter(function (i) { return i.status === 'returned'; }).length;
-    var summary = out + ' out, ' + overdue + ' overdue, ' + returned + ' returned';
+    var out = inYear.filter(function (i) { return i.status === 'out'; }).length;
+    var overdue = inYear.filter(function (i) { return i.status === 'overdue'; }).length;
+    var returned = inYear.filter(function (i) { return i.status === 'returned'; }).length;
+    var summary = out + ' out, ' + overdue + ' overdue, ' + returned + ' returned \u00b7 ' +
+      (state.year === 'all' ? 'all years' : state.year);
     $('records-summary').textContent = summary;
 
-    show($('records-empty'), rows.length === 0);
+    var empty = $('records-empty');
+    show(empty, rows.length === 0);
+    empty.textContent = state.issues.length === 0
+      ? 'Nothing issued yet. Issue a book from the Issue tab.'
+      : 'Nothing matches that in ' + (state.year === 'all' ? 'any year' : state.year) + '.';
 
     rows.forEach(function (issue) {
       var tr = document.createElement('tr');
@@ -914,7 +971,7 @@
       ];
     });
 
-    saveWorkbook('Banasthali-library-books-' + global.Library.todayISO() + '.xlsx', [
+    saveWorkbook('School-library-books-' + global.Library.todayISO() + '.xlsx', [
       {
         name: 'Books',
         widths: [10, 40, 24, 16, 10, 13, 12, 26, 8, 7, 10],
@@ -945,7 +1002,7 @@
         book.copies, book.available, out];
     });
 
-    saveWorkbook('Banasthali-library-catalogue-' + global.Library.todayISO() + '.xlsx', [
+    saveWorkbook('School-library-catalogue-' + global.Library.todayISO() + '.xlsx', [
       {
         name: 'Catalogue',
         widths: [10, 40, 24, 16, 10, 8, 12, 60],
@@ -1219,7 +1276,7 @@
     show($('choose-folder'), false);
     show($('sign-out'), false);
     $('foot-note').textContent =
-      'Banasthali School library catalogue. Looking up only: nothing here can be changed.';
+      'School library catalogue. Looking up only: nothing here can be changed.';
     $('foot-build').textContent = '';
     message($('cat-msg'), '');
     loadCatalogue();
@@ -1359,6 +1416,11 @@
       });
     }
 
+    $('records-year').addEventListener('change', function () {
+      state.year = this.value;
+      renderIssues();
+    });
+
     setDates();
     $('issue-date').addEventListener('change', function () {
       if (!this.value) return;
@@ -1371,7 +1433,7 @@
     // Where the records actually live, said plainly in the footer.
     if (store.isRemote) {
       $('foot-note').textContent =
-        'Banasthali School library records. Shared database: changes appear on the other PCs within a few seconds.';
+        'School library records. Shared database: changes appear on the other PCs within a few seconds.';
     }
 
     if (store.isDesktop) {

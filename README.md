@@ -1,4 +1,4 @@
-# Library Records — Banasthali School
+# Library Records — School
 
 > **The app that ships to the school is the Windows program in [`desktop/`](desktop/README.md).**
 > It holds the shared-folder records, the book details (type, shelf, cost,

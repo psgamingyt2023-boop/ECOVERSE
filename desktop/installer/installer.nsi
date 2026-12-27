@@ -1,9 +1,9 @@
-; Banasthali Library Records - Windows installer.
+; School Library Records - Windows installer.
 ;
 ; A real NSIS installer: it installs into a fixed folder, puts a shortcut on the
 ; desktop and in the Start menu, registers itself in Settings > Apps with a
 ; working uninstaller, and upgrades an earlier copy in place without touching
-; the records file (which lives in Documents\Banasthali Library, not here).
+; the records file (which lives in Documents\School Library, not here).
 ;
 ; Built on Linux with NSIS's own native compiler, so no Windows machine and no
 ; Wine is needed to produce it.
@@ -17,21 +17,28 @@ Unicode true
   !error "Pass -DSOURCE=<folder with the packaged app>"
 !endif
 
-!define APPNAME      "Banasthali Library Records"
+!define APPNAME      "School Library Records"
 !define SHORTNAME    "Library Records"
-!define COMPANY      "Banasthali School"
-!define APPEXE       "Banasthali Library Records.exe"
+!define COMPANY      "School"
+!define APPEXE       "School Library Records.exe"
 !ifndef VERSION
   !define VERSION    "1.4.3"
 !endif
 !ifndef VERSION4
   !define VERSION4   "1.4.3.0"
 !endif
-!define UNKEY        "Software\Microsoft\Windows\CurrentVersion\Uninstall\BanasthaliLibraryRecords"
-!define REGKEY       "Software\BanasthaliSchool\LibraryRecords"
+!define UNKEY        "Software\Microsoft\Windows\CurrentVersion\Uninstall\SchoolLibraryRecords"
+!define REGKEY       "Software\School\LibraryRecords"
+
+; The name this app used before. An install under it is cleared away so there is
+; one library in Settings > Apps, and its settings folder is where the app looks
+; once for the staff password and the records path.
+!define OLD_APPNAME  "Banasthali Library Records"
+!define OLD_UNKEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\BanasthaliLibraryRecords"
+!define OLD_REGKEY   "Software\BanasthaliSchool\LibraryRecords"
 
 Name "${APPNAME}"
-OutFile "../dist/BanasthaliLibraryRecords-Setup-${VERSION}.exe"
+OutFile "../dist/SchoolLibraryRecords-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\${APPNAME}"
 InstallDirRegKey HKCU "${REGKEY}" "InstallDir"
 RequestExecutionLevel user
@@ -119,6 +126,22 @@ Section "Library Records" SecMain
   WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
   WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" 280000
 
+  ; An earlier version installed under the old name. Its program files, its
+  ; shortcuts and its Settings > Apps entry go now, so there is one library in
+  ; the list and not two. Its records are in Documents, not here, so nothing of
+  ; the school's is touched.
+  ReadRegStr $1 HKCU "${OLD_REGKEY}" "InstallDir"
+  StrCmp $1 "" old_done
+    Delete "$DESKTOP\${OLD_APPNAME}.lnk"
+    Delete "$SMPROGRAMS\${OLD_APPNAME}\Library Records.lnk"
+    Delete "$SMPROGRAMS\${OLD_APPNAME}\Uninstall Library Records.lnk"
+    RMDir "$SMPROGRAMS\${OLD_APPNAME}"
+    RMDir /r "$1"
+    DeleteRegKey HKCU "${OLD_UNKEY}"
+    DeleteRegKey HKCU "${OLD_REGKEY}"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\${OLD_APPNAME}.exe"
+  old_done:
+
   ; Let Windows' Programs list sort it under the right name.
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPEXE}" "" "$INSTDIR\${APPEXE}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPEXE}" "Path" "$INSTDIR"
@@ -139,9 +162,10 @@ Section "Uninstall"
   ; The library itself is the school's, not the program's, so it is only
   ; removed when someone says so.
   MessageBox MB_YESNO|MB_ICONQUESTION \
-    "Delete the library records as well?$\r$\n$\r$\nThey are in Documents\Banasthali Library. Choosing No keeps them for a later install." \
+    "Delete the library records as well?$\r$\n$\r$\nThey are in Documents\School Library. Choosing No keeps them for a later install." \
     /SD IDNO IDNO keep_records
-    RMDir /r "$DOCUMENTS\Banasthali Library"
+    RMDir /r "$DOCUMENTS\School Library"
+    RMDir /r "$DOCUMENTS\${OLD_APPNAME}"
   keep_records:
 
   RMDir /r "$INSTDIR\resources"

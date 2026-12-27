@@ -22,10 +22,34 @@ function hashPassword(password, salt) {
 }
 
 function defaultDataFile() {
-  return path.join(app.getPath('documents'), 'Banasthali Library', 'library-records.json');
+  return path.join(app.getPath('documents'), 'School Library', 'library-records.json');
+}
+
+/*
+ * The app used to be called by the old name, which put its settings in a folder
+ * of that name. Renaming the program would otherwise look like a first run -
+ * a new password file and a new records folder - so the old settings are copied
+ * across once, before anything is read. The records file itself is never moved:
+ * the copied settings point at wherever it already is.
+ */
+const OLD_APP_FOLDER = 'Banasthali Library Records';
+
+function migrateOldSettings() {
+  const target = path.join(app.getPath('userData'), 'settings.json');
+  try {
+    if (fs.existsSync(target)) return false;
+    const old = path.join(app.getPath('appData'), OLD_APP_FOLDER, 'settings.json');
+    if (!fs.existsSync(old)) return false;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(old, target);
+    return true;
+  } catch (err) {
+    return false;   // a failed copy must never stop the app from opening
+  }
 }
 
 function loadConfig() {
+  migrateOldSettings();
   configPath = path.join(app.getPath('userData'), 'settings.json');
   try {
     config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -78,7 +102,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 560,
     backgroundColor: '#ffffff',
-    title: 'Library Records — Banasthali School',
+    title: 'Library Records — School',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

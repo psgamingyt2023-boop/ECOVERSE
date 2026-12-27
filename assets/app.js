@@ -619,7 +619,7 @@
     // Where the records actually live, said plainly in the footer.
     if (store.isRemote) {
       $('foot-note').textContent =
-        'Banasthali School library records. Shared database: changes appear on the other PCs within a few seconds.';
+        'School library records. Shared database: changes appear on the other PCs within a few seconds.';
     }
 
     selectTab('books');

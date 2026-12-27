@@ -1,4 +1,4 @@
-# Banasthali Library Records — Windows app
+# School Library Records — Windows app
 
 The school library's records, as an installed Windows program. Add books with
 everything the school needs to know about a copy, issue them to students, see
@@ -6,13 +6,13 @@ what is out and overdue, and let students browse the catalogue themselves.
 
 ## Install
 
-Run `BanasthaliLibraryRecords-Setup-1.4.3.exe`. It is an ordinary Windows
+Run `SchoolLibraryRecords-Setup-1.5.0.exe`. It is an ordinary Windows
 installer:
 
-- it asks where to install (the default is `%LOCALAPPDATA%\Banasthali Library
+- it asks where to install (the default is `%LOCALAPPDATA%\School Library
   Records`), copies the program there, and offers to open it at the end;
 - it puts a **Library Records** shortcut on the desktop and in the Start menu;
-- it appears in **Settings > Apps** as *Banasthali Library Records*, with its
+- it appears in **Settings > Apps** as *School Library Records*, with its
   version number and a working **Uninstall**;
 - it needs no administrator password, because everything it writes belongs to
   the user who runs it;
@@ -23,7 +23,7 @@ The app is not code-signed, so Windows may show "Windows protected your PC" the
 first time. Choose **More info → Run anyway**. That warning appears because the
 publisher certificate costs money, not because anything is wrong with the file.
 
-To remove it, uninstall **Banasthali Library Records** from Windows Settings →
+To remove it, uninstall **School Library Records** from Windows Settings →
 Apps. The uninstaller removes the program, the shortcuts and its Settings entry,
 and asks before deleting the records: answer No to keep the library for a later
 install.
@@ -87,7 +87,7 @@ screen ever sees it.
 
 ## Where the records are
 
-One file: `library-records.json`, in `Documents\Banasthali Library` by default.
+One file: `library-records.json`, in `Documents\School Library` by default.
 The app shows the exact path at the bottom of the window.
 
 **Several PCs.** Put that file somewhere they can all reach and point each PC at

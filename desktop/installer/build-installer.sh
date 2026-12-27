@@ -27,6 +27,6 @@ NSISDIR="$NSIS" "$NSIS/linux/makensis" -V2 \
   -DVERSION="$VERSION" -DVERSION4="$VERSION.0" \
   installer/installer.nsi
 
-OUT="dist/BanasthaliLibraryRecords-Setup-$VERSION.exe"
+OUT="dist/SchoolLibraryRecords-Setup-$VERSION.exe"
 ls -l "$OUT"
 sha256sum "$OUT"
