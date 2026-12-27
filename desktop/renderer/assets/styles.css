@@ -671,6 +671,7 @@ body.student #panel-students { padding-top: 22px; }
 /* The year picker on the Records tab. */
 .year-pick { display: inline-flex; align-items: center; gap: 8px; }
 .year-pick label { margin: 0; }
+.class-pick select { min-width: 128px; }
 .year-pick select {
   width: auto;
   min-width: 112px;

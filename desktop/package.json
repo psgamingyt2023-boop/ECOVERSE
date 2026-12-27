@@ -1,7 +1,7 @@
 {
   "name": "school-library-records",
   "productName": "School Library Records",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Library records for the school",
   "main": "main.js",
   "author": "School",

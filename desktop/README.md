@@ -6,7 +6,7 @@ what is out and overdue, and let students browse the catalogue themselves.
 
 ## Install
 
-Run `SchoolLibraryRecords-Setup-1.5.0.exe`. It is an ordinary Windows
+Run `SchoolLibraryRecords-Setup-1.6.0.exe`. It is an ordinary Windows
 installer:
 
 - it asks where to install (the default is `%LOCALAPPDATA%\School Library
@@ -130,8 +130,13 @@ Teacher mode has three tabs:
   looking it up. Student name, class, section, issue date and return deadline (14
   days by default). A book with no copies free cannot be issued.
 - **Records** — every issue with the book's shelf, its deadline and its status:
-  out, overdue (with the days late), or returned. Filter, and take a book back to
-  free the copy.
+  out, overdue (with the days late), or returned. Two pickers narrow the list:
+  **Year**, taken from the issue date already on the record (newest year first,
+  or All years), and **Class**, the class and section as one value (`8 · B`, or
+  All classes). They work together, so 2025 with `8 · B` shows that class in
+  that year. The count line above the list counts what is on screen, so the
+  overdue number always belongs to the chosen year and class. Filter by status,
+  and take a book back to free the copy.
 
 ## For whoever maintains this
 

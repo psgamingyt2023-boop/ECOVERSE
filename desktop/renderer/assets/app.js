@@ -16,6 +16,7 @@
     activeOption: -1,
     filter: 'all',
     year: null,           // Records tab: 'all', or one year of the issue date
+    klass: null,          // Records tab: 'all', or one class-with-section
     searchToken: 0,
     typeFilter: 'all',    // Books tab, by type
     editingId: null,      // the book being edited, if any
@@ -762,6 +763,63 @@
     return years;
   }
 
+  /* The class filter groups by the class and section the issue already
+   * records, as one value ("8 \u00b7 B"), so nobody has to pick a section
+   * separately and no new field is needed on the record. */
+  function issueClassKey(issue) {
+    return [textOf(issue.studentClass), textOf(issue.studentSection)]
+      .filter(Boolean).join(' \u00b7 ');
+  }
+
+  function classesInIssues() {
+    var seen = {};
+    var classes = [];
+    state.issues.forEach(function (issue) {
+      var key = issueClassKey(issue);
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      classes.push(key);
+    });
+    // 5 before 10, and the sections of a class together: a plain string sort
+    // would put 10 ahead of 5 and B ahead of A.
+    classes.sort(function (a, b) {
+      var am = /^(\d+)/.exec(a);
+      var bm = /^(\d+)/.exec(b);
+      if (am && bm && am[1] !== bm[1]) return Number(am[1]) - Number(bm[1]);
+      if (am && !bm) return -1;
+      if (!am && bm) return 1;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    return classes;
+  }
+
+  function renderClassOptions() {
+    var select = $('records-class');
+    var classes = classesInIssues();
+    // All classes is the right opening view: a class picked for him would hide
+    // every other record on a screen he expects to be complete.
+    if (state.klass === null || (state.klass !== 'all' && classes.indexOf(state.klass) === -1)) {
+      state.klass = 'all';
+    }
+    var mark = classes.join(',') + '|' + state.klass;
+    if (select.dataset.drawn === mark) return;
+    select.dataset.drawn = mark;
+    select.innerHTML = '';
+
+    var all = document.createElement('option');
+    all.value = 'all';
+    all.textContent = 'All classes';
+    select.appendChild(all);
+
+    classes.forEach(function (key) {
+      var option = document.createElement('option');
+      option.value = key;
+      option.textContent = key;
+      select.appendChild(option);
+    });
+    select.value = state.klass;
+  }
+
   function renderYearOptions() {
     var select = $('records-year');
     var years = yearsInIssues();
@@ -790,7 +848,10 @@
   function renderIssues() {
     var today = global.Library.todayISO();
     renderYearOptions();
-    var mark = fingerprint({ issues: state.issues, filter: state.filter, year: state.year, today: today });
+    renderClassOptions();
+    var mark = fingerprint({
+      issues: state.issues, filter: state.filter, year: state.year, klass: state.klass, today: today
+    });
     if (mark === lastDrawn.issues) return;
     lastDrawn.issues = mark;
 
@@ -800,28 +861,37 @@
     var pageTop = pageScroll();
     body.innerHTML = '';
 
-    // One academic year at a time, or all of them.
+    // One academic year at a time, or all of them, then one class inside that.
+    // The two narrow together: 2025 and 8 B shows that class in that year.
     var inYear = state.issues.filter(function (issue) {
       return state.year === 'all' || issueYear(issue) === state.year;
     });
 
-    var rows = inYear.filter(function (issue) {
+    var inClass = inYear.filter(function (issue) {
+      return state.klass === 'all' || issueClassKey(issue) === state.klass;
+    });
+
+    var rows = inClass.filter(function (issue) {
       if (state.filter === 'all') return true;
       return issue.status === state.filter;
     });
 
-    var out = inYear.filter(function (i) { return i.status === 'out'; }).length;
-    var overdue = inYear.filter(function (i) { return i.status === 'overdue'; }).length;
-    var returned = inYear.filter(function (i) { return i.status === 'returned'; }).length;
+    // The counts follow both pickers, so the overdue number always belongs to
+    // the records actually on screen.
+    var out = inClass.filter(function (i) { return i.status === 'out'; }).length;
+    var overdue = inClass.filter(function (i) { return i.status === 'overdue'; }).length;
+    var returned = inClass.filter(function (i) { return i.status === 'returned'; }).length;
     var summary = out + ' out, ' + overdue + ' overdue, ' + returned + ' returned \u00b7 ' +
-      (state.year === 'all' ? 'all years' : state.year);
+      (state.year === 'all' ? 'all years' : state.year) + ' \u00b7 ' +
+      (state.klass === 'all' ? 'all classes' : state.klass);
     $('records-summary').textContent = summary;
 
     var empty = $('records-empty');
     show(empty, rows.length === 0);
     empty.textContent = state.issues.length === 0
       ? 'Nothing issued yet. Issue a book from the Issue tab.'
-      : 'Nothing matches that in ' + (state.year === 'all' ? 'any year' : state.year) + '.';
+      : 'Nothing matches that in ' + (state.year === 'all' ? 'any year' : state.year) +
+        (state.klass === 'all' ? '' : ' for ' + state.klass) + '.';
 
     rows.forEach(function (issue) {
       var tr = document.createElement('tr');
@@ -1418,6 +1488,11 @@
 
     $('records-year').addEventListener('change', function () {
       state.year = this.value;
+      renderIssues();
+    });
+
+    $('records-class').addEventListener('change', function () {
+      state.klass = this.value;
       renderIssues();
     });
 
