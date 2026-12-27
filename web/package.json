@@ -1,0 +1,19 @@
+{
+  "name": "school-library-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The school library, as a website: teacher login, student catalogue, and the same records file imported in.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "next": "15.5.31",
+    "pg": "8.13.1",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "type": "module"
+}
