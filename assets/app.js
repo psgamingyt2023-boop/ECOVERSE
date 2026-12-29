@@ -1297,7 +1297,7 @@
    * who reads this file. It is here because that is what was asked for, and
    * because the records it guards live only in that browser anyway.
    */
-  var LOCAL_ACCESS = { user: 'BPS', pass: 'LIB2026' };
+  var LOCAL_ACCESS = { user: 'DEMO', pass: 'demo' };
   var GATE_KEY = 'school.library.demo.gate';
 
   function gateIsOpen() {
@@ -1379,7 +1379,7 @@
       // The server, or the app's own main process, decides. A wrong password
       // comes back as an error, never as a comparison in this file.
       attempt = store.signIn(user, pass);
-    } else if (user.toUpperCase() === LOCAL_ACCESS.user && pass === LOCAL_ACCESS.pass) {
+    } else if (user.toUpperCase() === LOCAL_ACCESS.user && pass.toLowerCase() === LOCAL_ACCESS.pass) {
       attempt = Promise.resolve({ local: true });
     } else {
       attempt = Promise.reject(new Error('That username and password do not match.'));
